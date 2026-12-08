@@ -1,10 +1,10 @@
 import { CertificateForbiddenError, CertificateScopeResolver } from './CertificateQueryUseCases';
-import { InvalidCertificateInputError } from './CertificateWorkflowUseCases';
+import { InvalidCertificateInputError } from './CertificateIssuanceUseCases';
 import { SchoolRepository } from '@domain/repositories/SchoolRepository';
 import { AuditLogRepository } from '@domain/repositories/AuditLogRepository';
 import { CertificateTemplateRepository } from '@domain/repositories/CertificateTemplateRepository';
 import { CertificateSchoolSettings, CertificateSchoolSettingsRepository } from '@domain/repositories/CertificateSchoolSettingsRepository';
-import { DEMO_TEMPLATE } from '@domain/certification/certificateDocument';
+import { CERTIFICATE_TEMPLATE } from '@domain/certification/certificateDocument';
 
 export interface CertificateTextSettingsView {
   template: { title: string; bodyText: string; editable: boolean };
@@ -14,7 +14,7 @@ export interface CertificateTextSettingsView {
   variables: string[];
 }
 
-const VARIABLES = ['{escuela}', '{facultad}', '{departamento}', '{resolucion}', '{periodo}'];
+const VARIABLES = ['{escuela}', '{facultad}', '{departamento}', '{periodo}'];
 
 /** Una línea de texto: espacios colapsados vacíos = sin dato; sin caracteres de control y con un máximo. */
 function cleanLine(value: unknown, label: string, max: number): string | null {
@@ -55,16 +55,16 @@ export class CertificateTextSettings {
 
   async view(actor: string, schoolId: string, permissions: string[]): Promise<CertificateTextSettingsView> {
     const { school, templateEditable, schoolEditable } = await this.access(actor, schoolId, permissions);
-    const template = await this.templates.ensure({ ...DEMO_TEMPLATE, isDemo: true });
+    const template = await this.templates.ensure({ ...CERTIFICATE_TEMPLATE, isDemo: false });
     const values = (await this.settings.find(schoolId)) ?? { department: null, signatoryName: null, signatoryRole: null };
     return {
       template: { title: template.title, bodyText: template.bodyText, editable: templateEditable },
       school: { ...values, editable: schoolEditable },
       defaults: {
-        title: DEMO_TEMPLATE.title,
-        bodyText: DEMO_TEMPLATE.bodyText,
+        title: CERTIFICATE_TEMPLATE.title,
+        bodyText: CERTIFICATE_TEMPLATE.bodyText,
         department: school.name,
-        signatoryName: '[Nombre y grado de la autoridad firmante]',
+        signatoryName: 'El nombre de quien emite el certificado',
         signatoryRole: `Director de Escuela de ${school.name}`,
       },
       variables: VARIABLES,
@@ -76,7 +76,10 @@ export class CertificateTextSettings {
     if (!templateEditable) throw new CertificateForbiddenError();
     const title = requiredText(input.title, 'El título', 3, 60);
     const bodyText = requiredText(input.bodyText, 'El texto del certificado', 20, 2000);
-    const template = await this.templates.ensure({ ...DEMO_TEMPLATE, isDemo: true });
+    // Una variable que nadie rellena saldría impresa tal cual en el certificado.
+    const unknown = (bodyText.match(/(?<!\{)\{[a-z]+\}(?!\})/g) ?? []).find((variable) => !VARIABLES.includes(variable));
+    if (unknown) throw new InvalidCertificateInputError(`La variable ${unknown} no existe; usa: ${VARIABLES.join(' ')}`);
+    const template = await this.templates.ensure({ ...CERTIFICATE_TEMPLATE, isDemo: false });
     await this.templates.update(template.id, { title, bodyText });
     await this.audit.create({ userId: actor, action: 'CERTIFICATE_TEXT_SAVED', entity: 'CertificateTemplate', entityId: template.id, details: `Título «${title}» y texto del certificado actualizados`, ipAddress: ip ?? null });
   }
@@ -101,7 +104,7 @@ export class CertificateTextSettings {
       action: 'CERTIFICATE_TEXT_SAVED',
       entity: 'CertificateSchoolSettings',
       entityId: schoolId,
-      details: `«${school.name}»: departamento ${values.department ?? 'predeterminado'}, firma ${values.signatoryName ?? 'marcador'}`,
+      details: `«${school.name}»: departamento ${values.department ?? 'predeterminado'}, firma ${values.signatoryName ?? 'de quien emite'}`,
       ipAddress: ip ?? null,
     });
   }

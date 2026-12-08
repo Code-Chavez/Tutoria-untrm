@@ -108,7 +108,7 @@ describe('lista de docentes tutores: designación, trámite, filtros, permiso y 
     await assign(t.expired, schoolA, 4, { acceptanceStatus: 'PENDIENTE', acceptanceExpiresAt: new Date(Date.now() - 3_600_000) });
     await assign(t.declined, schoolA, 5, { acceptanceStatus: 'RECHAZADA', declineReason: 'Prueba' });
     await assign(t.otherSchool, schoolB, 1, { acceptanceStatus: 'ACEPTADA' });
-    const cert = await prisma.certificate.create({ data: { periodId, schoolId: schoolB, tutorId: t.otherSchool, createdById: adminId, status: 'EN_REVISION' } as never });
+    const cert = await prisma.certificate.create({ data: { periodId, schoolId: schoolB, tutorId: t.otherSchool, createdById: adminId, status: 'EMITIDO' } as never });
     certificateIds.push(cert.id);
 
     const viewerRole = await roleWith('consulta', ['certificados:consultar']);
@@ -173,7 +173,7 @@ describe('lista de docentes tutores: designación, trámite, filtros, permiso y 
 
   it('muestra el estado del trámite y no permite iniciar otro mientras hay uno vigente', guard(async () => {
     const other = byName(await rows('admin'), 'otherSchool');
-    expect(other).toMatchObject({ acceptance: 'ACEPTADA', certificateStatus: 'EN_REVISION', canStartCertificate: false });
+    expect(other).toMatchObject({ acceptance: 'ACEPTADA', certificateStatus: 'EMITIDO', canStartCertificate: false });
     expect(other?.certificateId).toBe(certificateIds[0]);
     expect(other?.schoolName).toContain(`Escuela docentes B ${stamp}`);
   }));
@@ -183,7 +183,7 @@ describe('lista de docentes tutores: designación, trámite, filtros, permiso y 
     try {
       expect(byName(await rows('admin'), 'otherSchool')).toMatchObject({ certificateStatus: 'ANULADO', canStartCertificate: true });
     } finally {
-      await prisma.certificate.update({ where: { id: certificateIds[0]! }, data: { status: 'EN_REVISION', voidReason: null, voidedById: null, voidedAt: null } });
+      await prisma.certificate.update({ where: { id: certificateIds[0]! }, data: { status: 'EMITIDO', voidReason: null, voidedById: null, voidedAt: null } });
     }
   }));
 
@@ -193,7 +193,7 @@ describe('lista de docentes tutores: designación, trámite, filtros, permiso y 
     expect((await rows('admin', `&schoolId=${schoolA}`)).map((r) => r.tutorId).sort()).toEqual([t.accepted, t.pending, t.expired, t.declined, t.none].sort());
     expect((await rows('admin', '&status=SIN_ASIGNACION')).map((r) => r.tutorId)).toEqual([t.none]);
     expect((await rows('admin', '&status=VENCIDA')).map((r) => r.tutorId)).toEqual([t.expired]);
-    expect((await rows('admin', '&certificateStatus=EN_REVISION')).map((r) => r.tutorId)).toEqual([t.otherSchool]);
+    expect((await rows('admin', '&certificateStatus=EMITIDO')).map((r) => r.tutorId)).toEqual([t.otherSchool]);
     expect((await rows('admin', '&certificateStatus=SIN_TRAMITE')).map((r) => r.tutorId).sort()).toEqual([t.accepted, t.pending, t.expired, t.declined, t.none].sort());
     expect((await rows('admin', `&q=${encodeURIComponent('oscar')}`)).map((r) => r.tutorId)).toEqual([t.accepted]);
     expect((await rows('admin', `&q=${encodeURIComponent('ÓSCAR')}`)).map((r) => r.tutorId)).toEqual([t.accepted]);

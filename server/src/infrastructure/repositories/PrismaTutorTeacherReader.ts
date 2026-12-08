@@ -14,7 +14,7 @@ export class PrismaTutorTeacherReader implements TutorTeacherReader {
         orderBy: [{ schoolId: 'asc' }, { cycle: 'asc' }],
       }),
       this.prisma.certificate.findMany({
-        where: { periodId: filters.periodId, ...inScope },
+        where: { periodId: filters.periodId, isDemo: false, ...inScope },
         select: { id: true, tutorId: true, schoolId: true, status: true, createdAt: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       }),

@@ -30,4 +30,12 @@ export class PrismaCertificateFactsReader implements CertificateFactsReader {
       semesterReportSubmitted: reports > 0,
     };
   }
+
+  async degreeOf(userId: string): Promise<string | null> {
+    return (await this.prisma.user.findUnique({ where: { id: userId }, select: { academicDegree: true } }))?.academicDegree ?? null;
+  }
+
+  async saveDegree(userId: string, degree: string | null): Promise<void> {
+    await this.prisma.user.update({ where: { id: userId }, data: { academicDegree: degree } });
+  }
 }

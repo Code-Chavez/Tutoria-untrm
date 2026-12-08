@@ -93,10 +93,8 @@ describe('consulta de certificados: permiso y alcance por escuela (corte 2)', ()
     };
     // Un mismo docente solo puede tener un trámite vigente por escuela y periodo: la escuela A tiene uno vigente y uno anulado.
     certAVoided = await make(schoolA.id, { status: 'ANULADO', voidReason: 'Prueba de consulta', voidedById: adminId, voidedAt: new Date() });
-    certA = await make(schoolA.id, { status: 'EN_REVISION' });
-    certB = await make(schoolB.id, { status: 'INICIADO' });
-    await prisma.certificateEvidence.create({ data: { certificateId: certA, kind: 'ACEPTACION', result: 'CONFORME', reviewedById: adminId, reviewedAt: new Date() } });
-    await prisma.certificateEvidence.create({ data: { certificateId: certA, kind: 'SESIONES' } });
+    certA = await make(schoolA.id, { status: 'EMITIDO' });
+    certB = await make(schoolB.id, { status: 'EMITIDO' });
 
     const viewerRole = await roleWith('consulta', ['certificados:consultar']);
     const schoolAId = await accountWith('escuela-a', viewerRole);
@@ -165,9 +163,10 @@ describe('consulta de certificados: permiso y alcance por escuela (corte 2)', ()
     }));
 
     it('los permisos nuevos existen en el catálogo y la administración los tiene todos', guard(async () => {
-      const codes = ['registrar', 'aprobar', 'emitir', 'consultar', 'descargar', 'administrar'].map((c) => `certificados:${c}`);
+      const codes = ['emitir', 'consultar', 'descargar', 'administrar'].map((c) => `certificados:${c}`);
       const rows = await prisma.permission.findMany({ where: { code: { in: codes } } });
-      expect(rows).toHaveLength(6);
+      expect(rows).toHaveLength(4);
+      expect(await prisma.permission.count({ where: { code: { in: ['certificados:registrar', 'certificados:aprobar'] } } })).toBe(0);
       const adminRole = await prisma.role.findFirstOrThrow({ where: { name: 'Administrador DBU' }, include: { permissions: true } });
       const adminPermissionIds = new Set(adminRole.permissions.map((p) => p.permissionId));
       for (const row of rows) expect(adminPermissionIds.has(row.id)).toBe(true);
@@ -230,15 +229,12 @@ describe('consulta de certificados: permiso y alcance por escuela (corte 2)', ()
       expect((await call('/certificates?periodId=no-uuid', 'admin')).status).toBe(400);
     }));
 
-    it('el detalle trae los nombres y las evidencias, sin datos internos', guard(async () => {
-      const body = await json(await call(`/certificates/${certA}`, 'schoolA'));
-      const c = body.certificate;
-      expect(c).toMatchObject({ id: certA, status: 'EN_REVISION', isDemo: true, number: null, schoolId: schoolA.id, tutorId, hasUnsignedPdf: false });
+    it('el detalle trae los nombres y la tutoría, sin datos internos', guard(async () => {
+      const c = (await json(await call(`/certificates/${certA}`, 'schoolA'))).certificate;
+      expect(c).toMatchObject({ id: certA, status: 'EMITIDO', number: null, schoolId: schoolA.id, tutorId, hasPdf: false });
       expect(c.tutorName).toContain('Cuenta');
       expect(c.periodName).toContain('Prueba consulta certificados');
-      expect(c.evidences).toHaveLength(2);
-      expect(c.evidences[0]).toMatchObject({ kind: 'ACEPTACION', result: 'CONFORME', reviewedByName: expect.any(String) });
-      expect(c.evidences[1]).toMatchObject({ kind: 'SESIONES', result: 'PENDIENTE', reviewedByName: null });
+      expect(c.facts).toMatchObject({ sessionsHeld: 0 });
       // Nada del PDF ni de los datos congelados sale por la consulta.
       for (const key of ['snapshot', 'unsignedStorageKey', 'unsignedSha256', 'storageKey']) expect(c).not.toHaveProperty(key);
     }));

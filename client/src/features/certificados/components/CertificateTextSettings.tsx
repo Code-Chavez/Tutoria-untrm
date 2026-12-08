@@ -74,7 +74,7 @@ function SchoolForm({ schoolId, school, defaults }: { schoolId: string; school: 
   return (
     <form className={styles.textForm} onSubmit={submit}>
       <strong>Departamento y autoridad que firma</strong>
-      <small>De esta escuela. Si se deja vacío, el certificado imprime el valor predeterminado que se muestra en cada campo.</small>
+      <small>De esta escuela. Si se deja vacío, el certificado imprime el valor predeterminado que se muestra en cada campo. El nombre debe ser el de la persona cuya firma se usa.</small>
       <label htmlFor="cert-department">Departamento académico</label>
       <input id="cert-department" value={values.department} maxLength={120} placeholder={defaults.department} disabled={!school.editable} onChange={(e) => change({ department: e.target.value })} />
       <label htmlFor="cert-signatory-name">Nombre y grado de la autoridad que firma</label>

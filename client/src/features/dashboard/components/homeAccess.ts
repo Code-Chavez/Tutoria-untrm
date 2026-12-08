@@ -69,7 +69,7 @@ export const QUICK_ACTIONS: QuickAction[] = [
 
   { group: 'Seguimiento del periodo', label: 'Pendientes', description: 'Encuentra las tareas que todavía requieren atención', to: '/pendientes', Icon: InboxIcon, roles: [COORD, DBU] },
   { group: 'Seguimiento del periodo', label: 'Docentes tutores', description: 'Consulta designaciones y el estado de sus certificados', to: '/docentes-tutores', Icon: UsersPlusIcon, roles: [DBU] },
-  { group: 'Seguimiento del periodo', label: 'Certificados', description: 'Revisa evidencias y gestiona los trámites', to: '/certificados', Icon: FileTextIcon, roles: [DBU] },
+  { group: 'Seguimiento del periodo', label: 'Certificados', description: 'Genera y descarga certificados', to: '/certificados', Icon: FileTextIcon, roles: [DBU] },
 
   { group: 'Planificación y evaluación', label: 'Plan semestral', description: 'Plan de trabajo de tu escuela', to: '/plan-semestral', Icon: CalendarRangeIcon, roles: [COORD] },
 
