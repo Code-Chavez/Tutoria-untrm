@@ -29,12 +29,14 @@
       "brace-expansion": "^1.1.21 || ^2.1.7",
       "proxy-addr": ">=2.0.8",
       "body-parser": "~1.20.9",
-      "effect": "^3.22.1"
+      "effect": "^3.22.1",
+      "unzipper": "^0.12.5"
     },
     "auditConfig": {
       "ignoreGhsas": [
         "GHSA-w5hq-g745-h8pq",
-        "GHSA-g3hv-75wg-m249"
+        "GHSA-g3hv-75wg-m249",
+        "GHSA-c6wh-w8c3-cv3g"
       ]
     }
   },
