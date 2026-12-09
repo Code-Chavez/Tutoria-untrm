@@ -1,13 +1,15 @@
+import { PDFDocument as PdfLibDocument } from 'pdf-lib';
 import PDFDocument from 'pdfkit';
 import { inflateSync } from 'node:zlib';
 
-export function isCertificateImage(image: Buffer, kind: 'png' | 'jpeg'): boolean {
+/** `maxSide`: un logotipo o una firma no necesitan más de 2000 px; un diseño a página completa a 300 ppp llega a 3508. */
+export function isCertificateImage(image: Buffer, kind: 'png' | 'jpeg', maxSide = 2000): boolean {
   try {
     // PDFKit must be able to read the same bytes that it will later embed.
     const doc = new PDFDocument() as PDFKit.PDFDocument & { openImage(data: Buffer): { width: number; height: number } };
     const { width, height } = doc.openImage(image);
     doc.end();
-    if (width < 1 || height < 1 || width > 2000 || height > 2000) return false;
+    if (width < 1 || height < 1 || width > maxSide || height > maxSide) return false;
     if (kind === 'jpeg') return image.subarray(-2).equals(Buffer.from([0xff, 0xd9]));
 
     // Bound decompression and reject incomplete PNGs before they reach PDFKit's asynchronous decoder.
@@ -33,6 +35,21 @@ export function isCertificateImage(image: Buffer, kind: 'png' | 'jpeg'): boolean
       offset = end;
     }
     return false;
+  } catch {
+    return false;
+  }
+}
+
+/** Un diseño en PDF sirve si se puede abrir (sin contraseña) y tiene al menos una página; se usa la primera. */
+export async function isCertificatePdfDesign(file: Buffer): Promise<boolean> {
+  try {
+    const source = await PdfLibDocument.load(file);
+    if (source.getPageCount() < 1) return false;
+    // La misma incrustación que se hará al emitir: lo que no se pueda incrustar se rechaza al subirlo.
+    const target = await PdfLibDocument.create();
+    await target.embedPdf(file, [0]);
+    await target.save();
+    return true;
   } catch {
     return false;
   }

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, PageHeader, SearchField, SelectField, TableSkeleton } from '@shared/components/ui';
 import { UsersIcon } from '@shared/components/icons';
@@ -6,7 +5,7 @@ import { useUrlParams } from '@shared/hooks/useUrlParams';
 import { getApiErrorMessage } from '@shared/services/apiClient';
 import { useAuth } from '@features/auth/hooks/useAuth';
 import { STATUS_LABEL, STATUS_OPTIONS, STATUS_TONE } from '@features/certificados/certificateLabels';
-import { useCertificateOptions, useStartCertificate } from '@features/certificados/hooks/useCertificates';
+import { useCertificateOptions } from '@features/certificados/hooks/useCertificates';
 import type { CertificateStatus } from '@features/certificados/services/certificateService';
 import { useTutorTeachers } from '../hooks/useTutorTeachers';
 import type { TeacherAcceptance } from '../services/tutorTeacherService';
@@ -26,9 +25,9 @@ const ACCEPTANCE_OPTIONS = (Object.keys(ACCEPTANCE) as TeacherAcceptance[]).map(
 const NO_CERTIFICATE = 'SIN_TRAMITE';
 
 /**
- * Docentes tutores de un periodo con su designación y el estado de su trámite de certificación. El periodo, la escuela, los estados y la
+ * Docentes tutores de un periodo con su designación y el estado de su certificado. El periodo, la escuela, los estados y la
  * búsqueda viven en la URL. El servidor decide qué docentes llegan (permiso y escuelas de la cuenta); aquí solo se muestran las acciones
- * que la persona puede hacer, y el trámite se abre o se inicia desde la pantalla de Certificados.
+ * que la persona puede hacer, y el certificado se abre o se genera desde la pantalla de Certificados.
  */
 export function TutorTeachersPage() {
   const { user } = useAuth();
@@ -36,8 +35,6 @@ export function TutorTeachersPage() {
   const navigate = useNavigate();
   const url = useUrlParams();
   const options = useCertificateOptions();
-  const start = useStartCertificate();
-  const [startError, setStartError] = useState('');
 
   // Un valor de la URL que ya no existe (periodo o escuela ajenos, estado inventado) se ignora: la pantalla no se rompe.
   const periodParam = url.get('periodo');
@@ -58,16 +55,6 @@ export function TutorTeachersPage() {
 
   const certificatesUrl = (certificateId: string, forSchoolId: string | null) =>
     `/certificados?${new URLSearchParams({ periodo: periodId, ...(forSchoolId ? { escuela: forSchoolId } : {}), certificado: certificateId }).toString()}`;
-
-  const startFor = async (tutorId: string, forSchoolId: string) => {
-    setStartError('');
-    try {
-      const created = (await start.mutateAsync({ tutorId, periodId, schoolId: forSchoolId })) as { id: string };
-      navigate(certificatesUrl(created.id, forSchoolId));
-    } catch (error) {
-      setStartError(getApiErrorMessage(error));
-    }
-  };
 
   return (
     <div>
@@ -117,10 +104,10 @@ export function TutorTeachersPage() {
               </SelectField>
             </div>
             <div>
-              <label htmlFor="tt-cert">Trámite de certificado</label>
+              <label htmlFor="tt-cert">Certificado</label>
               <SelectField id="tt-cert" value={certificateStatus} onChange={(e) => setFilter({ tramite: e.target.value })}>
                 <option value="">Todos</option>
-                <option value={NO_CERTIFICATE}>Sin trámite</option>
+                <option value={NO_CERTIFICATE}>Sin certificado</option>
                 {STATUS_OPTIONS.map((s) => (
                   <option key={s.value} value={s.value}>
                     {s.label}
@@ -137,11 +124,6 @@ export function TutorTeachersPage() {
           <Card>
             <CardHeader title="Docentes del periodo" description={periodName ? `Periodo ${periodName}.` : undefined} />
             <CardBody>
-              {startError && (
-                <p role="alert" className={styles.error}>
-                  {startError}
-                </p>
-              )}
               {teachers.isLoading ? (
                 <TableSkeleton rows={4} columns={5} />
               ) : teachers.isError ? (
@@ -190,18 +172,18 @@ export function TutorTeachersPage() {
                             {t.certificateStatus ? (
                               <Badge tone={STATUS_TONE[t.certificateStatus as CertificateStatus]}>{STATUS_LABEL[t.certificateStatus as CertificateStatus]}</Badge>
                             ) : (
-                              'Sin trámite'
+                              'Sin certificado'
                             )}
                           </td>
                           <td>
                             {t.certificateId && (
-                              <Button size="sm" variant="secondary" aria-label={`Ver trámite de ${t.tutorName}`} onClick={() => navigate(certificatesUrl(t.certificateId as string, t.schoolId))}>
-                                Ver trámite
+                              <Button size="sm" variant="secondary" aria-label={`Ver certificado de ${t.tutorName}`} onClick={() => navigate(certificatesUrl(t.certificateId as string, t.schoolId))}>
+                                Ver certificado
                               </Button>
                             )}{' '}
-                            {t.canStartCertificate && t.schoolId && can('certificados:registrar') && (
-                              <Button size="sm" loading={start.isPending} aria-label={`Iniciar trámite de ${t.tutorName}`} onClick={() => void startFor(t.tutorId, t.schoolId as string)}>
-                                Iniciar trámite
+                            {t.canStartCertificate && t.schoolId && can('certificados:emitir') && (
+                              <Button size="sm" aria-label={`Generar certificado de ${t.tutorName}`} onClick={() => navigate(`/certificados?${new URLSearchParams({ periodo: periodId, escuela: t.schoolId as string, emitir: `${t.tutorId}|${t.schoolId}` }).toString()}`)}>
+                                Generar certificado
                               </Button>
                             )}
                           </td>

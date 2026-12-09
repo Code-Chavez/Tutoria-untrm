@@ -4,6 +4,9 @@ import { effectiveDatabaseUrl, isTestDatabase, refusalMessage } from './tests/su
 
 dotenv.config();
 
+// Las pruebas nunca usan la cuenta de Cloudinary del `.env`: subirían archivos ficticios a un servicio real. Quedan en disco local.
+for (const name of ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']) process.env[name] = '';
+
 // El comando habitual (`pnpm test`) corre solo las pruebas unitarias cuando la base configurada no es de pruebas: las de integración
 // escriben datos y no deben tocar la base de desarrollo. Con REQUIRE_DB_TESTS=1 (la CI) se ejecutan siempre y, si la base no es de
 // pruebas, fallan con un mensaje claro (ver tests/support/testDatabaseGuard.ts).

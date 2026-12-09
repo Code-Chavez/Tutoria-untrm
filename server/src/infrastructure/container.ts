@@ -43,15 +43,13 @@ import { PrismaCertificateRepository } from './repositories/PrismaCertificateRep
 import { PrismaTutorTeacherReader } from './repositories/PrismaTutorTeacherReader';
 import { ListTutorTeachersUseCase } from '@application/use-cases/certification/TutorTeacherListUseCase';
 import { PrismaCertificateWorkflowRepository } from './repositories/PrismaCertificateWorkflowRepository';
-import { PrismaCommitteeResolutionRepository } from './repositories/PrismaCommitteeResolutionRepository';
 import { PrismaCertificateTemplateRepository } from './repositories/PrismaCertificateTemplateRepository';
-import { DemoCertificatePdfRenderer } from './export/DemoCertificatePdfRenderer';
+import { PdfCertificateRenderer } from './export/PdfCertificateRenderer';
 import { CertificateVisualSettings } from '@application/use-cases/certification/CertificateVisualSettings';
 import { PrismaCertificateVisualStore } from './repositories/PrismaCertificateVisualStore';
 import { CertificateTextSettings } from '@application/use-cases/certification/CertificateTextSettings';
 import { PrismaCertificateSchoolSettingsRepository } from './repositories/PrismaCertificateSchoolSettingsRepository';
-import { DownloadCertificatePdfUseCase, GenerateCertificateUseCase, ListCommitteeResolutionsUseCase, SaveCommitteeResolutionUseCase } from '@application/use-cases/certification/CertificateIssuanceUseCases';
-import { ApproveCertificateUseCase, ObserveCertificateUseCase, RejectCertificateUseCase, ReviewEvidenceUseCase, StartCertificateUseCase, SubmitCertificateUseCase, VoidCertificateUseCase } from '@application/use-cases/certification/CertificateWorkflowUseCases';
+import { DownloadCertificatePdfUseCase, IssueCertificateUseCase, VoidCertificateUseCase } from '@application/use-cases/certification/CertificateIssuanceUseCases';
 import { CertificateScopeResolver, GetCertificateOptionsUseCase, GetCertificateUseCase, ListCertificateCandidatesUseCase, ListCertificatesUseCase } from '@application/use-cases/certification/CertificateQueryUseCases';
 import { PrismaCertificateFactsReader } from './repositories/PrismaCertificateFactsReader';
 import { AdmonitionScopeResolver, GetAdmonitionFileUseCase, IssueAdmonitionUseCase, ListAdmonishableTutorsUseCase, ListAdmonitionsUseCase } from '@application/use-cases/admonitions/AdmonitionUseCases';
@@ -376,7 +374,7 @@ const certificateRepository = new PrismaCertificateRepository(prisma);
 const certificateScope = new CertificateScopeResolver(studentAccessGuard);
 const listCertificatesUseCase = new ListCertificatesUseCase(certificateScope, certificateRepository, userRepository, schoolRepository, academicPeriodRepository);
 const getCertificateUseCase = new GetCertificateUseCase(certificateScope, certificateRepository, userRepository, schoolRepository, academicPeriodRepository, new PrismaCertificateFactsReader(prisma));
-const listCertificateCandidatesUseCase = new ListCertificateCandidatesUseCase(certificateScope, certificateRepository, userRepository, schoolRepository);
+const listCertificateCandidatesUseCase = new ListCertificateCandidatesUseCase(certificateScope, certificateRepository, userRepository, schoolRepository, new PrismaCertificateFactsReader(prisma));
 const getCertificateOptionsUseCase = new GetCertificateOptionsUseCase(certificateScope, academicPeriodRepository, schoolRepository, new PrismaCampusRepository(prisma));
 const listTutorTeachersUseCase = new ListTutorTeachersUseCase(certificateScope, new PrismaTutorTeacherReader(prisma), schoolRepository, academicPeriodRepository);
 const importTutorsUseCase = new ImportTutorsUseCase(userRepository, roleRepository, schoolRepository, createUserUseCase, issueInvitationUseCase, emailPolicy);
@@ -413,35 +411,26 @@ const changePasswordUseCase = new ChangePasswordUseCase(
 const cycleTutorRepository = new PrismaCycleTutorRepository(prisma);
 const cycleTutorApplier = new CycleTutorApplier(cycleTutorRepository, studentRepository, tutorAssignmentHistoryRepository);
 const certificateWorkflowRepository = new PrismaCertificateWorkflowRepository(prisma);
-const startCertificateUseCase = new StartCertificateUseCase(certificateScope, certificateWorkflowRepository, userRepository, academicPeriodRepository, cycleTutorRepository, schoolRepository, auditLogRepository);
-const submitCertificateUseCase = new SubmitCertificateUseCase(certificateScope, certificateRepository, certificateWorkflowRepository, auditLogRepository);
-const reviewEvidenceUseCase = new ReviewEvidenceUseCase(certificateScope, certificateRepository, certificateWorkflowRepository, auditLogRepository);
-const observeCertificateUseCase = new ObserveCertificateUseCase(certificateScope, certificateRepository, certificateWorkflowRepository, auditLogRepository);
-const rejectCertificateUseCase = new RejectCertificateUseCase(certificateScope, certificateRepository, certificateWorkflowRepository, auditLogRepository);
-const approveCertificateUseCase = new ApproveCertificateUseCase(certificateScope, certificateRepository, certificateWorkflowRepository, auditLogRepository);
 const voidCertificateUseCase = new VoidCertificateUseCase(certificateScope, certificateRepository, certificateWorkflowRepository, auditLogRepository);
-const committeeResolutionRepository = new PrismaCommitteeResolutionRepository(prisma);
-const saveCommitteeResolutionUseCase = new SaveCommitteeResolutionUseCase(certificateScope, schoolRepository, academicPeriodRepository, committeeResolutionRepository, auditLogRepository);
-const listCommitteeResolutionsUseCase = new ListCommitteeResolutionsUseCase(certificateScope, committeeResolutionRepository, schoolRepository, academicPeriodRepository);
 const certificateVisualSettings = new CertificateVisualSettings(certificateScope, schoolRepository, new PrismaCertificateVisualStore(prisma));
 const certificateSchoolSettings = new PrismaCertificateSchoolSettingsRepository(prisma);
 const certificateTemplates = new PrismaCertificateTemplateRepository(prisma);
 const certificateTextSettings = new CertificateTextSettings(certificateScope, schoolRepository, certificateTemplates, certificateSchoolSettings, auditLogRepository);
-const generateCertificateUseCase = new GenerateCertificateUseCase(certificateScope, certificateRepository, certificateWorkflowRepository, auditLogRepository, {
+const issueCertificateUseCase = new IssueCertificateUseCase(certificateScope, certificateWorkflowRepository, auditLogRepository, {
   schools: schoolRepository,
   faculties: facultyRepository,
   users: userRepository,
   periods: academicPeriodRepository,
-  resolutions: committeeResolutionRepository,
+  cycleTutors: cycleTutorRepository,
+  facts: new PrismaCertificateFactsReader(prisma),
   templates: certificateTemplates,
-  renderer: new DemoCertificatePdfRenderer(),
+  renderer: new PdfCertificateRenderer(),
   campuses: new PrismaCampusRepository(prisma),
   visuals: certificateVisualSettings,
   schoolSettings: certificateSchoolSettings,
   storage: evidenceStorage,
-  demoMode: env.CERTIFICATE_DEMO_MODE,
 });
-const downloadCertificatePdfUseCase = new DownloadCertificatePdfUseCase(certificateScope, certificateRepository, certificateWorkflowRepository, auditLogRepository, evidenceStorage);
+const downloadCertificatePdfUseCase = new DownloadCertificatePdfUseCase(certificateScope, certificateRepository, evidenceStorage);
 const listCycleTutorsUseCase = new ListCycleTutorsUseCase(studentAccessGuard, academicPeriodRepository, cycleTutorRepository, schoolRepository);
 // Aviso a la coordinación del rechazo de un docente (LEV-R05): guardado en cola de forma atómica con el rechazo y entregado por el
 // intento inmediato o por el proceso de fondo, que comparten la misma reserva. Sin SMTP el aviso queda en cola y se explica por qué.
@@ -981,16 +970,8 @@ export const container = {
     listCertificateCandidatesUseCase,
     listTutorTeachersUseCase,
     getCertificateOptionsUseCase,
-    startCertificateUseCase,
-    submitCertificateUseCase,
-    reviewEvidenceUseCase,
-    observeCertificateUseCase,
-    rejectCertificateUseCase,
-    approveCertificateUseCase,
+    issueCertificateUseCase,
     voidCertificateUseCase,
-    saveCommitteeResolutionUseCase,
-    listCommitteeResolutionsUseCase,
-    generateCertificateUseCase,
     downloadCertificatePdfUseCase,
     listCycleTutorsUseCase,
     getInstitutionalPendingUseCase,

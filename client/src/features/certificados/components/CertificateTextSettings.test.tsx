@@ -15,7 +15,7 @@ const saveTemplate = vi.mocked(saveCertificateTemplateText);
 const saveSchool = vi.mocked(saveCertificateSchoolText);
 
 const view = (over: Partial<CertificateTextSettingsView> = {}): CertificateTextSettingsView => ({
-  template: { title: 'CERTIFICADO', bodyText: 'Texto {escuela} {periodo} {resolucion}', editable: true },
+  template: { title: 'CERTIFICADO', bodyText: 'Texto {escuela} {periodo}', editable: true },
   school: { department: null, signatoryName: null, signatoryRole: null, editable: true },
   defaults: { title: 'CERTIFICADO', bodyText: 'Texto original {escuela}', department: 'Ingeniería de Sistemas', signatoryName: '[Nombre y grado de la autoridad firmante]', signatoryRole: 'Director de Escuela de Ingeniería de Sistemas' },
   variables: ['{escuela}', '{periodo}'],
@@ -58,7 +58,7 @@ describe('CertificateTextSettings', () => {
     await userEvent.clear(title);
     await userEvent.type(title, 'CONSTANCIA');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar texto' }));
-    await waitFor(() => expect(saveTemplate).toHaveBeenCalledWith('s1', { title: 'CONSTANCIA', bodyText: 'Texto {escuela} {periodo} {resolucion}' }));
+    await waitFor(() => expect(saveTemplate).toHaveBeenCalledWith('s1', { title: 'CONSTANCIA', bodyText: 'Texto {escuela} {periodo}' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Restablecer el texto original' }));
     expect(screen.getByLabelText('Título del documento')).toHaveValue('CERTIFICADO');

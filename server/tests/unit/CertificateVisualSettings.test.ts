@@ -1,21 +1,21 @@
 import { CertificateVisualSettings } from '@application/use-cases/certification/CertificateVisualSettings';
 import { CertificateForbiddenError } from '@application/use-cases/certification/CertificateQueryUseCases';
-import { composeCertificateText, DEMO_TEMPLATE } from '@domain/certification/certificateDocument';
-import { DemoCertificatePdfRenderer } from '@infrastructure/export/DemoCertificatePdfRenderer';
+import { composeCertificateText, CERTIFICATE_TEMPLATE } from '@domain/certification/certificateDocument';
+import { PdfCertificateRenderer } from '@infrastructure/export/PdfCertificateRenderer';
 import { isCertificateImage } from '@infrastructure/export/certificateImage';
 
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2kAAAAASUVORK5CYII=', 'base64');
 
 describe('diseño del certificado', () => {
-  it('rechaza imágenes truncadas y genera el PDF con los cuatro recursos', async () => {
+  it('rechaza imágenes truncadas y genera el PDF con los recursos cargados', async () => {
     expect(isCertificateImage(image, 'png')).toBe(true);
     expect(isCertificateImage(image.subarray(0, -5), 'png')).toBe(false);
     const text = composeCertificateText({
-      title: DEMO_TEMPLATE.title, bodyTemplate: DEMO_TEMPLATE.bodyText, number: 'DEMO-001', tutorName: 'Docente de prueba',
+      title: CERTIFICATE_TEMPLATE.title, bodyTemplate: CERTIFICATE_TEMPLATE.bodyText, number: '001', tutorName: 'Docente de prueba',
       schoolName: 'Sistemas', facultyName: 'Ingeniería', department: 'Sistemas', periodName: '2026-II',
-      resolutionNumber: '010', city: 'Chachapoyas', issuedOn: new Date('2026-11-08'),
+      city: 'Chachapoyas', signatoryName: 'Director', signatoryRole: 'Director de Escuela', issuedOn: new Date('2026-11-08'),
     });
-    const pdf = await new DemoCertificatePdfRenderer().render(text, {
+    const pdf = await new PdfCertificateRenderer().render(text, {
       signature: image, universityLogo: image, facultyLogo: image, watermark: image,
     });
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
