@@ -35,3 +35,11 @@
 - `pnpm audit` solo ve avisos ya publicados: puede aparecer otro mañana y volver a bloquear la CI; la excepción no cubre ningún otro.
 - Que el código vulnerable no exista en 3.1.5 se comprobó por búsqueda de texto en el paquete instalado, no con una prueba de explotación.
 - La excepción reduce la protección del audit para este aviso; se acepta porque no hay corrección compatible y se vigila con la prueba anterior.
+
+## Actualización 2026-12-08 (#367)
+
+| Aviso | Camino | Tratamiento |
+|---|---|---|
+| `unzipper` <= 0.12.3 (alto, Zip Slip, GHSA-2756-j7rr-9464) | `exceljs > unzipper@0.10.14` | **Corregido** con `override` a `unzipper ^0.12.5`. De paso desaparecen `fstream` y `rimraf` |
+| `react-router` < 7.18.5 (dos altos) | `client > react-router-dom` | **Corregido**: `react-router-dom ^7.18.5` |
+| `glob` <= 14.0.5 (moderado, GHSA-c6wh-w8c3-cv3g) | `exceljs > archiver > archiver-utils > glob@7` | **Excepción**: el defecto está en la opción `ignore` de `glob` cuando `root`/`cwd` lleva llaves. No hay corrección para `glob@7`; solo lo cargan los ayudantes de directorio de `archiver`, que `exceljs` no usa, y el servidor no importa `glob` (lo vigila `AuditedDependencyUsage.test.ts`) |
