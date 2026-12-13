@@ -145,20 +145,12 @@ export const PERMISSION_CATALOG = [
     "description": "Elaborar planes de trabajo semestrales"
   },
   {
-    "code": "certificados:registrar",
-    "description": "Iniciar el trámite de certificación de un docente tutor y reunir sus evidencias"
-  },
-  {
-    "code": "certificados:aprobar",
-    "description": "Revisar las evidencias y aprobar, observar o rechazar un certificado de tutoría"
-  },
-  {
     "code": "certificados:emitir",
-    "description": "Generar el certificado de tutoría sin firma y asignarle su número de registro"
+    "description": "Emitir el certificado de tutoría con su número de registro"
   },
   {
     "code": "certificados:consultar",
-    "description": "Ver los trámites de certificación de tutoría de las escuelas dentro del alcance"
+    "description": "Ver los certificados de tutoría de las escuelas dentro del alcance"
   },
   {
     "code": "certificados:descargar",
@@ -166,7 +158,7 @@ export const PERMISSION_CATALOG = [
   },
   {
     "code": "certificados:administrar",
-    "description": "Anular certificados de tutoría y administrar sus plantillas y resoluciones"
+    "description": "Anular certificados de tutoría"
   }
 ] as const;
 

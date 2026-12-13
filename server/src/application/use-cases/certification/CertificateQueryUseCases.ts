@@ -1,9 +1,8 @@
 import { StudentAccessGuard } from '@application/access/StudentAccessGuard';
 import { CERTIFICATE_STATUSES, isCertificateStatus } from '@domain/certification/certificateStatus';
 import { AcademicPeriodRepository } from '@domain/repositories/AcademicPeriodRepository';
-import { DEFAULT_EVIDENCE_KINDS, availableActions } from '@domain/certification/certificateWorkflow';
 import { CertificateFacts, CertificateFactsReader } from '@domain/repositories/CertificateFactsReader';
-import { CertificateEvidenceRecord, CertificateRecord, CertificateRepository } from '@domain/repositories/CertificateRepository';
+import { CertificateRecord, CertificateRepository } from '@domain/repositories/CertificateRepository';
 import { SchoolRepository } from '@domain/repositories/SchoolRepository';
 import { UserRepository } from '@domain/repositories/UserRepository';
 
@@ -14,7 +13,7 @@ export class CertificateForbiddenError extends Error {
   }
 }
 
-/** Fuera del alcance de quien consulta se responde igual que si no existiera: no se confirma que el trámite exista. */
+/** Fuera del alcance de quien consulta se responde igual que si no existiera: no se confirma que el certificado exista. */
 export class CertificateNotFoundError extends Error {
   constructor() {
     super('Certificado no encontrado');
@@ -32,7 +31,7 @@ export class InvalidCertificateFilterError extends Error {
 /**
  * Escuelas cuyos certificados puede ver quien consulta. Reutiliza el alcance de los tutorados (`StudentAccessGuard`), que ya resuelve
  * la DBU, la coordinación, las políticas por persona y los roles a medida: así no hay una segunda definición de «mi escuela».
- * Un alcance sobre los propios estudiantes o ninguno no concede certificados (la entrega al docente llega más adelante).
+ * Un alcance sobre los propios estudiantes o ninguno no concede certificados.
  */
 export type CertificateScope = { kind: 'ALL' } | { kind: 'SCHOOLS'; schoolIds: string[] };
 
@@ -50,7 +49,6 @@ export class CertificateScopeResolver {
 export interface CertificateView {
   id: string;
   status: string;
-  isDemo: boolean;
   number: string | null;
   periodId: string;
   periodName: string;
@@ -59,21 +57,16 @@ export interface CertificateView {
   tutorId: string;
   tutorName: string;
   createdAt: Date;
-  hasUnsignedPdf: boolean;
-  approvedAt: Date | null;
+  hasPdf: boolean;
   voidedAt: Date | null;
   voidReason: string | null;
-  reviewNote: string | null;
-  /** Huella SHA-256 del PDF generado (nunca su ubicación). */
+  /** Huella SHA-256 del PDF emitido (nunca su ubicación). */
   pdfSha256: string | null;
-  /** Acciones que proceden desde el estado actual; además hace falta el permiso de cada una (lo decide la ruta). */
-  allowedActions: string[];
 }
 
 export interface CertificateDetailView extends CertificateView {
-  /** Hechos que el sistema conoce, solo informativos para quien revisa (nunca aprueban nada). */
+  /** La tutoría que respalda el certificado. */
   facts: CertificateFacts | null;
-  evidences: (Omit<CertificateEvidenceRecord, 'reviewedById'> & { reviewedByName: string | null })[];
 }
 
 export interface CertificateListFilters {
@@ -95,11 +88,11 @@ class CertificateViewBuilder {
     private readonly periods: AcademicPeriodRepository,
   ) {}
 
-  async names(rows: CertificateRecord[], extraUserIds: string[] = []): Promise<Names> {
+  async names(rows: CertificateRecord[]): Promise<Names> {
     const schools = new Map((await this.schools.findAll()).map((s) => [s.id, s.name]));
     const periods = new Map((await this.periods.findAll()).map((p) => [p.id, p.name]));
     const people = new Map<string, string>();
-    for (const id of new Set([...rows.map((r) => r.tutorId), ...extraUserIds])) {
+    for (const id of new Set(rows.map((r) => r.tutorId))) {
       const user = await this.users.findById(id);
       if (user) people.set(id, `${user.firstName} ${user.lastName}`);
     }
@@ -110,7 +103,6 @@ class CertificateViewBuilder {
     return {
       id: row.id,
       status: row.status,
-      isDemo: row.isDemo,
       number: row.number,
       periodId: row.periodId,
       periodName: names.periods.get(row.periodId) ?? '',
@@ -119,18 +111,15 @@ class CertificateViewBuilder {
       tutorId: row.tutorId,
       tutorName: names.people.get(row.tutorId) ?? 'Docente',
       createdAt: row.createdAt,
-      hasUnsignedPdf: row.hasUnsignedPdf,
-      approvedAt: row.approvedAt,
+      hasPdf: row.hasUnsignedPdf,
       voidedAt: row.voidedAt,
       voidReason: row.voidReason,
-      reviewNote: row.reviewNote,
       pdfSha256: row.pdfSha256,
-      allowedActions: availableActions(row.status, { isDemo: row.isDemo }),
     };
   }
 }
 
-/** Trámites de certificación dentro del alcance de quien consulta. */
+/** Certificados dentro del alcance de quien consulta. */
 export class ListCertificatesUseCase {
   private readonly builder: CertificateViewBuilder;
 
@@ -155,7 +144,7 @@ export class ListCertificatesUseCase {
   }
 }
 
-/** Un trámite con sus evidencias; fuera del alcance se responde «no encontrado». */
+/** Un certificado; fuera del alcance se responde «no encontrado». */
 export class GetCertificateUseCase {
   private readonly builder: CertificateViewBuilder;
 
@@ -174,17 +163,10 @@ export class GetCertificateUseCase {
     const scope = await this.scope.resolve(requesterId);
     const row = await this.certificates.findById(id);
     if (!row || (scope.kind === 'SCHOOLS' && !scope.schoolIds.includes(row.schoolId))) throw new CertificateNotFoundError();
-    // Las evidencias nacen juntas y con la misma marca de tiempo: se ordenan siempre igual (el del proceso), las desconocidas al final.
-    const rank = (kind: string) => {
-      const index = (DEFAULT_EVIDENCE_KINDS as readonly string[]).indexOf(kind);
-      return index === -1 ? DEFAULT_EVIDENCE_KINDS.length : index;
-    };
-    const evidences = [...(await this.certificates.evidencesOf(id))].sort((a, b) => rank(a.kind) - rank(b.kind) || a.id.localeCompare(b.id));
-    const names = await this.builder.names([row], evidences.flatMap((e) => (e.reviewedById ? [e.reviewedById] : [])));
+    const names = await this.builder.names([row]);
     return {
       ...this.builder.view(row, names),
       facts: this.facts ? await this.facts.factsFor({ assignmentId: row.assignmentId, periodId: row.periodId, tutorId: row.tutorId }) : null,
-      evidences: evidences.map(({ reviewedById, ...evidence }) => ({ ...evidence, reviewedByName: reviewedById ? (names.people.get(reviewedById) ?? null) : null })),
     };
   }
 }
@@ -196,15 +178,20 @@ export interface CertificateCandidateView {
   schoolName: string;
   assignmentId: string;
   cycles: number[];
+  /** Sesiones realizadas en el periodo: sin ninguna todavía no se puede emitir. */
+  sessionsHeld: number;
+  semesterReportSubmitted: boolean;
+  academicDegree: string | null;
 }
 
-/** Docentes con designación aceptada sin trámite vigente, dentro del alcance de quien consulta (para iniciar su certificado). */
+/** Docentes con designación aceptada sin certificado vigente, dentro del alcance de quien consulta. */
 export class ListCertificateCandidatesUseCase {
   constructor(
     private readonly scope: CertificateScopeResolver,
     private readonly certificates: CertificateRepository,
     private readonly users: UserRepository,
     private readonly schools: SchoolRepository,
+    private readonly facts: CertificateFactsReader,
   ) {}
 
   async execute(requesterId: string, filters: { periodId: string; schoolId?: string }): Promise<CertificateCandidateView[]> {
@@ -215,7 +202,8 @@ export class ListCertificateCandidatesUseCase {
     for (const row of rows) {
       const user = await this.users.findById(row.tutorId);
       if (!user || user.isActive === false) continue; // un docente dado de baja no se certifica
-      result.push({ tutorId: row.tutorId, tutorName: `${user.firstName} ${user.lastName}`, schoolId: row.schoolId, schoolName: schools.get(row.schoolId) ?? '', assignmentId: row.assignmentId, cycles: row.cycles });
+      const facts = await this.facts.factsFor({ assignmentId: row.assignmentId, periodId: filters.periodId, tutorId: row.tutorId });
+      result.push({ sessionsHeld: facts.sessionsHeld, semesterReportSubmitted: facts.semesterReportSubmitted, academicDegree: await this.facts.degreeOf(row.tutorId), tutorId: row.tutorId, tutorName: `${user.firstName} ${user.lastName}`, schoolId: row.schoolId, schoolName: schools.get(row.schoolId) ?? '', assignmentId: row.assignmentId, cycles: row.cycles });
     }
     return result.sort((a, b) => a.schoolName.localeCompare(b.schoolName, 'es') || a.tutorName.localeCompare(b.tutorName, 'es'));
   }

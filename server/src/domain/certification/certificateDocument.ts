@@ -1,22 +1,18 @@
 /**
- * Contenido del certificado del docente tutor (corte 4). Aquí solo se COMPONE el texto, sin dibujar nada: así se prueba sin leer un
- * PDF y el generador (`CertificatePdfRenderer`) solo lo coloca en la página. La disposición sigue el ejemplo que la escuela entregó
- * (docs/levantamiento/17_DISENO_CERTIFICACION_DEMOSTRACION.md, §1).
- *
- * Todo lo que todavía no es dato institucional va como MARCADOR visible (logotipos, ciudad, autoridad firmante) y el documento lleva
- * la marca «DEMOSTRACIÓN — SIN VALOR»: un certificado de demostración no se puede confundir con uno válido.
+ * Contenido del certificado del docente tutor. Aquí solo se COMPONE el texto, sin dibujar nada: así se prueba sin leer un PDF y el
+ * generador (`CertificatePdfRenderer`) solo lo coloca en la página. La redacción sigue el modelo de la escuela.
  */
-export const DEMO_WATERMARK = 'DEMOSTRACIÓN — SIN VALOR';
+import { deriveAcronym } from './certificateNumber';
+
 export const UNIVERSITY_NAME = 'Universidad Nacional Toribio Rodríguez de Mendoza de Amazonas';
 
-export const DEMO_TEMPLATE = {
-  name: 'Demostración',
+export const CERTIFICATE_TEMPLATE = {
+  name: 'Certificado de tutoría',
   version: 1,
-  // «Certificado» o «Constancia» sigue pendiente de la institución: el título vive en la plantilla, no en el código del generador.
   title: 'CERTIFICADO',
-  // Variables: {escuela}, {facultad}, {departamento}, {resolucion}, {periodo}.
+  // Variables: {escuela}, {facultad}, {departamento}, {periodo}.
   bodyText:
-    'Docente adscrito al Departamento Académico de {departamento} de la {facultad}, como miembro de la {{Comisión de Tutoría de Estudiantes}} de la Escuela Profesional de {escuela}, aprobado con Resolución de Decanato N.° {resolucion}, a la fecha desempeñando su labor conforme a las actividades planificadas durante el semestre académico {periodo}.',
+    'Docente adscrito al Departamento Académico de {departamento} de la {facultad}, como miembro de la {{Comisión de Tutoría de Estudiantes}} de la Escuela Profesional de {escuela}, a la fecha desempeñando su labor conforme a las actividades planificadas durante el semestre académico {periodo}.',
 } as const;
 
 /** Ciudad que se imprime en la fecha cuando la sede de la escuela no tiene una configurada. */
@@ -28,17 +24,16 @@ export interface CertificatePrintData {
   bodyTemplate: string;
   number: string;
   tutorName: string;
+  /** Grado académico del docente («Mg.», «Dr.»); sin él se imprime solo el nombre. */
+  tutorDegree?: string | null;
   schoolName: string;
   facultyName: string;
-  /** Hoy no hay dato de departamento académico: en demostración se usa el nombre de la escuela y queda marcado en la instantánea. */
   department: string;
   periodName: string;
-  resolutionNumber: string;
   /** Ciudad de la sede de la escuela. */
   city: string;
-  /** Autoridad que firma, configurada por la escuela; sin nombre se imprime el marcador. */
-  signatoryName?: string | null;
-  signatoryRole?: string | null;
+  signatoryName: string;
+  signatoryRole: string;
   issuedOn: Date;
 }
 
@@ -49,8 +44,6 @@ export interface TextSegment {
 
 export interface CertificateText {
   title: string;
-  watermark: string;
-  logoPlaceholders: { left: string; right: string };
   intro: string;
   name: string;
   body: TextSegment[];
@@ -60,10 +53,15 @@ export interface CertificateText {
 }
 
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const PERU_OFFSET_MS = 5 * 3_600_000;
 
-/** «04 agosto de 2025», como en el ejemplo de la escuela (UTC: la fecha no cambia según el huso del servidor). */
+/** La fecha tal como se ve en el Perú (UTC−5, sin horario de verano), no según el huso del servidor. */
+export const peruDate = (date: Date): Date => new Date(date.getTime() - PERU_OFFSET_MS);
+
+/** «04 agosto de 2025», como en el modelo de la escuela. */
 export function formatCertificateDate(date: Date): string {
-  return `${String(date.getUTCDate()).padStart(2, '0')} ${MONTHS[date.getUTCMonth()]} de ${date.getUTCFullYear()}`;
+  const local = peruDate(date);
+  return `${String(local.getUTCDate()).padStart(2, '0')} ${MONTHS[local.getUTCMonth()]} de ${local.getUTCFullYear()}`;
 }
 
 function fill(template: string, values: Record<string, string>): string {
@@ -78,22 +76,16 @@ function segments(text: string): TextSegment[] {
 }
 
 export function composeCertificateText(data: CertificatePrintData): CertificateText {
-  const values = {
-    escuela: data.schoolName,
-    facultad: data.facultyName,
-    departamento: data.department,
-    resolucion: data.resolutionNumber,
-    periodo: data.periodName,
-  };
+  const values = { escuela: data.schoolName, facultad: data.facultyName, departamento: data.department, periodo: data.periodName };
+  const faculty = `${data.facultyName} - ${deriveAcronym(data.facultyName)}`;
+  const name = data.tutorName.toLocaleUpperCase('es-PE');
   return {
     title: data.title,
-    watermark: DEMO_WATERMARK,
-    logoPlaceholders: { left: 'LOGO UNIVERSIDAD (marcador)', right: 'LOGO FACULTAD (marcador)' },
-    intro: `El Director de la Escuela Profesional de ${data.schoolName} de la ${data.facultyName}, de la ${UNIVERSITY_NAME}. Extiende la presente constancia a:`,
-    name: data.tutorName.toLocaleUpperCase('es-PE'),
+    intro: `El Director de la Escuela Profesional de ${data.schoolName} de la ${faculty}, de la ${UNIVERSITY_NAME}. Extiende la presente constancia a:`,
+    name: data.tutorDegree ? `${data.tutorDegree} ${name}` : name,
     body: segments(fill(data.bodyTemplate, values)),
     dateLine: `${data.city}, ${formatCertificateDate(data.issuedOn)}.`,
-    signatory: [data.signatoryName || '[Nombre y grado de la autoridad firmante]', data.signatoryRole || `Director de Escuela de ${data.schoolName}`, data.facultyName, UNIVERSITY_NAME],
+    signatory: [data.signatoryName, data.signatoryRole, faculty, UNIVERSITY_NAME],
     numberLine: `N.° REG. ${data.number}`,
   };
 }

@@ -2,17 +2,17 @@ import { expect, test, type Page } from '@playwright/test';
 import { accounts, type Account } from '../support/accounts';
 import { expectNoSeriousViolations } from '../support/a11y';
 import { api, apiLogin, apiPublic } from '../support/api';
+import { certificateTeacher, ensureIssueImages } from '../support/certificates';
 import { releaseCycles } from '../support/setup';
 import { goToMenu, loginUi } from '../support/ui';
 
 // E2E-28 (lista «Docentes tutores» de Periodo académico): la administración ve a los docentes del periodo con su designación y el estado de su
-// certificado, distingue al docente sin asignación del que tiene la aceptación pendiente, busca y filtra (todo en la URL), y abre o inicia el trámite
-// en la pantalla de Certificados. Una cuenta de solo consulta ve los datos sin la acción de iniciar; una cuenta con alcance sobre otra escuela no
-// recibe docentes ni trámites ajenos (ni por la pantalla ni por la API) y una cuenta sin permisos no entra. Datos ficticios con un sello propio.
+// certificado, distingue al docente sin asignación del que tiene la aceptación pendiente, busca y filtra (todo en la URL), y abre o genera el certificado
+// en la pantalla de Certificados. Una cuenta de solo consulta ve los datos sin la acción de generar; una cuenta con alcance sobre otra escuela no
+// recibe docentes ni certificados ajenos (ni por la pantalla ni por la API) y una cuenta sin permisos no entra. Datos ficticios con un sello propio.
 // Necesita la bandeja de correo de pruebas (Mailpit) para el enlace de aceptación del docente.
 test.describe.configure({ mode: 'serial' });
 
-const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://localhost:8025';
 const stamp = Date.now().toString(36);
 const PASSWORD = 'Prueba2026!x';
 const SCHOOL = 'Ingeniería de Sistemas';
@@ -39,32 +39,16 @@ const s = {
 const list = <T>(body: unknown, key: string): T[] => (Array.isArray(body) ? (body as T[]) : ((body as Record<string, T[]>)[key] ?? []));
 const admin = (method: string, path: string, body?: unknown) => api(s.adminToken, method, path, body);
 
-async function acceptanceToken(email: string): Promise<string> {
-  for (let i = 0; i < 60; i += 1) {
-    const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${email} subject:"docente tutor"`)}`)).json()) as { messages?: { ID: string }[] };
-    const message = found.messages?.[0];
-    if (message) {
-      const body = (await (await fetch(`${MAILPIT}/api/v1/message/${message.ID}`)).json()) as { Text: string };
-      const match = /\/aceptar-tutoria\/([0-9a-f]{64})/.exec(body.Text);
-      if (match) return match[1] as string;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error(`No llegó el correo de aceptación a ${email}`);
-}
-
 async function teacher(key: keyof typeof names, cycle: number | null): Promise<string> {
-  const roles = list<Named>((await admin('GET', '/roles')).body, 'roles');
   const email = `docentes.${key}.${stamp}@untrm.edu.pe`;
+  if (key === 'accepted') return (await certificateTeacher({ adminToken: s.adminToken, schoolId: s.school.id, cycle: cycle!, email, lastName: names[key], held: true })).id;
+  const roles = list<Named>((await admin('GET', '/roles')).body, 'roles');
   const created = await api<{ user: { id: string } }>(s.adminToken, 'POST', '/users', { email, firstName: 'Docente', lastName: names[key], roleId: roles.find((r) => r.name === 'Docente Tutor')!.id, schoolId: s.school.id });
   expect(created.status).toBe(201);
   const id = created.body.user.id;
   if (cycle === null) return id;
   expect((await admin('PUT', `/schools/${s.school.id}/cycle-tutors/${cycle}`, { tutorId: id })).status).toBe(200);
   expect(((await admin('POST', `/schools/${s.school.id}/cycle-tutors/${cycle}/acceptance-request`, {})).body as { emailSent: boolean }).emailSent).toBe(true);
-  if (key === 'accepted') {
-    expect((await apiPublic('POST', `/tutor-acceptance/${await acceptanceToken(email)}`, { accept: true, availability: [{ day: 2, start: '10:00', end: '12:00', place: 'Aula E2E' }] })).status).toBe(200);
-  }
   return id;
 }
 
@@ -121,14 +105,14 @@ test('2. «Docentes tutores» es una pestaña de Periodo académico; muestra des
   const accepted = row(page, 'accepted');
   await expect(accepted).toContainText(SCHOOL);
   await expect(accepted).toContainText(`Ciclo ${CYCLES[0]}: Aceptada`);
-  await expect(accepted).toContainText('Sin trámite');
+  await expect(accepted).toContainText('Sin certificado');
   await expect(row(page, 'pending')).toContainText(`Ciclo ${CYCLES[1]}: Pendiente de aceptar`);
   const none = row(page, 'none');
   await expect(none).toContainText('Sin asignación');
   await expect(none).not.toContainText('Pendiente de aceptar');
 });
 
-test('3. buscar y filtrar: por escuela, por designación y por trámite; todo queda en la URL y se restaura al recargar', async ({ page }) => {
+test('3. buscar y filtrar: por escuela, por designación y por certificado; todo queda en la URL y se restaura al recargar', async ({ page }) => {
   await loginUi(page, accounts.admin);
   await page.goto(`/docentes-tutores?q=${stamp}`);
   await expect(row(page, 'none')).toBeVisible();
@@ -144,12 +128,12 @@ test('3. buscar y filtrar: por escuela, por designación y por trámite; todo qu
   await expect(row(page, 'none')).toHaveCount(0);
 
   await page.getByLabel('Designación').selectOption('');
-  await page.getByLabel('Trámite de certificado').selectOption('SIN_TRAMITE');
+  await page.getByLabel('Certificado', { exact: true }).selectOption('SIN_TRAMITE');
   await expect(page).toHaveURL(/tramite=SIN_TRAMITE/);
   await expect(row(page, 'accepted')).toBeVisible();
-  await page.getByLabel('Trámite de certificado').selectOption('EN_REVISION');
+  await page.getByLabel('Certificado', { exact: true }).selectOption('EMITIDO');
   await expect(page.getByText('Ningún docente coincide')).toBeVisible();
-  await page.getByLabel('Trámite de certificado').selectOption('');
+  await page.getByLabel('Certificado', { exact: true }).selectOption('');
 
   await page.getByLabel('Escuela profesional').selectOption(s.otherSchool.id);
   await expect(page).toHaveURL(new RegExp(`escuela=${s.otherSchool.id}`));
@@ -168,40 +152,41 @@ test('3. buscar y filtrar: por escuela, por designación y por trámite; todo qu
   await expect(row(page, 'accepted')).toHaveCount(0);
 });
 
-test('4. una cuenta de solo consulta ve los datos de su escuela, sin la acción de iniciar el trámite', async ({ page }) => {
+test('4. una cuenta de solo consulta ve los datos de su escuela, sin la acción de generar', async ({ page }) => {
   await loginUi(page, s.viewer);
   await page.goto(`/docentes-tutores?q=${stamp}`);
   await expect(row(page, 'accepted')).toBeVisible();
   await expect(row(page, 'accepted')).toContainText(`Ciclo ${CYCLES[0]}: Aceptada`);
-  await expect(page.getByRole('button', { name: /Iniciar trámite de/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Generar certificado de/ })).toHaveCount(0);
 });
 
-test('5. la administración inicia el trámite del docente con designación aceptada y llega a su detalle en Certificados; la lista lo muestra', async ({ page }) => {
+test('5. la administración genera desde la lista el certificado del docente que llevó la tutoría; la lista lo muestra y lo abre', async ({ page }) => {
+  await ensureIssueImages(s.adminToken, s.school.id);
   await loginUi(page, accounts.admin);
   await page.goto(`/docentes-tutores?q=${stamp}`);
-  // Solo el docente con designación aceptada y sin trámite tiene la acción
-  await expect(page.getByRole('button', { name: /Iniciar trámite de/ })).toHaveCount(1);
-  await expect(row(page, 'accepted').getByRole('button', { name: `Iniciar trámite de ${full('accepted')}` })).toBeVisible();
-  await row(page, 'accepted').getByRole('button', { name: `Iniciar trámite de ${full('accepted')}` }).click();
+  // Solo el docente con designación aceptada y sin certificado tiene la acción
+  await expect(page.getByRole('button', { name: /Generar certificado de/ })).toHaveCount(1);
+  await row(page, 'accepted').getByRole('button', { name: `Generar certificado de ${full('accepted')}` }).click();
 
+  await expect(page).toHaveURL(/\/certificados\?.*emitir=/);
+  await page.getByRole('dialog', { name: `Certificado de ${full('accepted')}` }).getByRole('button', { name: 'Generar certificado' }).click();
   await expect(page).toHaveURL(/\/certificados\?.*certificado=[0-9a-f-]{36}/);
   s.certificateId = new URL(page.url()).searchParams.get('certificado') as string;
-  await expect(page.getByRole('dialog', { name: new RegExp(`Certificado de ${full('accepted')}`) })).toBeVisible();
 
-  // De vuelta en la lista, el trámite aparece y ya no se puede iniciar otro; «Ver trámite» abre el mismo detalle
+  // De vuelta en la lista, el certificado aparece, no se puede generar otro y «Ver certificado» abre el mismo
   await page.goto(`/docentes-tutores?q=${stamp}`);
-  await expect(row(page, 'accepted')).toContainText('Iniciado');
-  await expect(page.getByRole('button', { name: /Iniciar trámite de/ })).toHaveCount(0);
-  await row(page, 'accepted').getByRole('button', { name: `Ver trámite de ${full('accepted')}` }).click();
+  await expect(row(page, 'accepted')).toContainText('Emitido');
+  await expect(page.getByRole('button', { name: /Generar certificado de/ })).toHaveCount(0);
+  await row(page, 'accepted').getByRole('button', { name: `Ver certificado de ${full('accepted')}` }).click();
   await expect(page).toHaveURL(new RegExp(`certificado=${s.certificateId}`));
-  await expect(page.getByRole('dialog', { name: new RegExp(`Certificado de ${full('accepted')}`) })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: `Certificado de ${full('accepted')}` })).toBeVisible();
 
-  await page.goto(`/docentes-tutores?q=${stamp}&tramite=INICIADO`);
+  await page.goto(`/docentes-tutores?q=${stamp}&tramite=EMITIDO`);
   await expect(row(page, 'accepted')).toBeVisible();
   await expect(row(page, 'none')).toHaveCount(0);
 });
 
-test('6. una cuenta con alcance sobre otra escuela no recibe docentes ni trámites ajenos, ni por la pantalla ni por la API', async ({ page }) => {
+test('6. una cuenta con alcance sobre otra escuela no recibe docentes ni certificados ajenos, ni por la pantalla ni por la API', async ({ page }) => {
   await loginUi(page, s.outsider);
   await page.goto(`/docentes-tutores?q=${stamp}`);
   await expect(page.getByText('Ningún docente coincide')).toBeVisible();
@@ -218,7 +203,7 @@ test('6. una cuenta con alcance sobre otra escuela no recibe docentes ni trámit
   expect(all.status).toBe(200);
   expect(all.body.teachers.filter((t) => t.tutorName.includes(stamp))).toEqual([]);
   expect(all.body.teachers.every((t) => t.schoolId === s.otherSchool.id)).toBe(true);
-  // El trámite de la otra escuela responde «no encontrado», igual que uno que no existe
+  // El certificado de la otra escuela responde «no encontrado», igual que uno que no existe
   expect((await api(token, 'GET', `/certificates/${s.certificateId}`)).status).toBe(404);
 });
 
@@ -239,25 +224,25 @@ test('8. axe (administración): la lista no tiene infracciones serias ni de estr
   await expectNoSeriousViolations(page, testInfo, 'docentes tutores · lista (administración)');
 });
 
-test('9. historial entre pantallas: con filtros aplicados se abre un trámite en Certificados; Atrás vuelve a la lista con los mismos filtros y resultados y Adelante abre el mismo trámite', async ({ page }) => {
+test('9. historial entre pantallas: con filtros aplicados se abre un certificado en Certificados; Atrás vuelve a la lista con los mismos filtros y resultados y Adelante abre el mismo certificado', async ({ page }) => {
   await loginUi(page, accounts.admin);
   await goToMenu(page, 'Docentes tutores');
-  // Filtros aplicados desde la propia pantalla, uno tras otro y sin esperas intermedias: solo el docente de esta prueba con trámite iniciado
+  // Filtros aplicados desde la propia pantalla, uno tras otro y sin esperas intermedias: solo el docente de esta prueba con certificado emitido
   // (el caso 11 comprueba por separado que ninguno se pierda; issue #255).
   await page.getByLabel('Buscar por nombre').fill(stamp);
   await expect(page).toHaveURL(new RegExp(`q=${stamp}`));
   await page.getByLabel('Escuela profesional').selectOption(s.school.id);
   await expect(page).toHaveURL(new RegExp(`escuela=${s.school.id}`));
-  await page.getByLabel('Trámite de certificado').selectOption('INICIADO');
-  await expect(page).toHaveURL(/tramite=INICIADO/);
+  await page.getByLabel('Certificado', { exact: true }).selectOption('EMITIDO');
+  await expect(page).toHaveURL(/tramite=EMITIDO/);
   await expect(row(page, 'accepted')).toBeVisible();
   await expect(row(page, 'none')).toHaveCount(0);
   const listUrl = page.url();
   expect(new URL(listUrl).searchParams.get('q')).toBe(stamp);
   expect(new URL(listUrl).searchParams.get('escuela')).toBe(s.school.id);
-  expect(new URL(listUrl).searchParams.get('tramite')).toBe('INICIADO');
+  expect(new URL(listUrl).searchParams.get('tramite')).toBe('EMITIDO');
 
-  await row(page, 'accepted').getByRole('button', { name: `Ver trámite de ${full('accepted')}` }).click();
+  await row(page, 'accepted').getByRole('button', { name: `Ver certificado de ${full('accepted')}` }).click();
   await expect(page).toHaveURL(new RegExp(`/certificados\?.*certificado=${s.certificateId}`));
   const certificateUrl = page.url();
   const detail = page.getByRole('dialog', { name: new RegExp(`Certificado de ${full('accepted')}`) });
@@ -269,12 +254,12 @@ test('9. historial entre pantallas: con filtros aplicados se abre un trámite en
   await expect(page.getByRole('heading', { level: 1, name: 'Docentes tutores' }).last()).toBeVisible();
   await expect(page.getByLabel('Buscar por nombre')).toHaveValue(stamp);
   await expect(page.getByLabel('Escuela profesional')).toHaveValue(s.school.id);
-  await expect(page.getByLabel('Trámite de certificado')).toHaveValue('INICIADO');
+  await expect(page.getByLabel('Certificado', { exact: true })).toHaveValue('EMITIDO');
   await expect(row(page, 'accepted')).toBeVisible();
   await expect(row(page, 'none')).toHaveCount(0);
   await expect(row(page, 'pending')).toHaveCount(0);
 
-  // Adelante: otra vez el mismo trámite abierto en Certificados
+  // Adelante: otra vez el mismo certificado abierto
   await page.goForward();
   await expect(page).toHaveURL(certificateUrl);
   await expect(detail).toBeVisible();
@@ -285,8 +270,8 @@ test('10. comportamiento actual (documentado, no es una garantía): dentro de la
   await goToMenu(page, 'Docentes tutores');
   await page.getByLabel('Designación').selectOption('ACEPTADA');
   await expect(page).toHaveURL(/estado=ACEPTADA/);
-  await page.getByLabel('Trámite de certificado').selectOption('INICIADO');
-  await expect(page).toHaveURL(/tramite=INICIADO/);
+  await page.getByLabel('Certificado', { exact: true }).selectOption('EMITIDO');
+  await expect(page).toHaveURL(/tramite=EMITIDO/);
   await page.goBack();
   // No volvió a «solo estado=ACEPTADA»: salió de la lista (al panel de inicio, de donde se entró)
   await expect(page).not.toHaveURL(/\/docentes-tutores/);
@@ -300,12 +285,12 @@ test('11. cambios rápidos (issue #255): buscar, elegir escuela y elegir estado 
     await expect(page.getByLabel('Buscar por nombre')).toBeVisible();
     await page.getByLabel('Buscar por nombre').fill(stamp);
     await page.getByLabel('Escuela profesional').selectOption(s.school.id);
-    await page.getByLabel('Trámite de certificado').selectOption('SIN_TRAMITE');
+    await page.getByLabel('Certificado', { exact: true }).selectOption('SIN_TRAMITE');
     // Los tres filtros llegan a la URL...
     await expect(page).toHaveURL(new RegExp(`q=${stamp}`));
     await expect(page).toHaveURL(new RegExp(`escuela=${s.school.id}`));
     await expect(page).toHaveURL(/tramite=SIN_TRAMITE/);
-    // ...y a la lista: los dos docentes de la prueba sin trámite (pendiente y sin asignación), no el que ya tiene trámite
+    // ...y a la lista: los dos docentes de la prueba sin certificado (pendiente y sin asignación), no el que ya tiene uno
     await expect(row(page, 'pending')).toBeVisible();
     await expect(row(page, 'none')).toBeVisible();
     await expect(row(page, 'accepted')).toHaveCount(0);
@@ -334,8 +319,8 @@ test('12. vista móvil (375 px): se llega a «Docentes tutores» desde el select
   await expect(row(page, 'accepted')).toHaveCount(0);
   await page.getByLabel('Designación').selectOption('');
 
-  // La acción de la fila se alcanza (la tabla se desplaza dentro de su región, no la página) y abre el trámite
-  const open = row(page, 'accepted').getByRole('button', { name: `Ver trámite de ${full('accepted')}` });
+  // La acción de la fila se alcanza (la tabla se desplaza dentro de su región, no la página) y abre el certificado
+  const open = row(page, 'accepted').getByRole('button', { name: `Ver certificado de ${full('accepted')}` });
   await open.scrollIntoViewIfNeeded();
   await expect(open).toBeVisible();
   await open.click();

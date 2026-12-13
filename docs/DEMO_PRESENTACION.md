@@ -1,6 +1,6 @@
 # Datos de demostración y guion de presentación (issue #265)
 
-Todo lo que crea este script es **ficticio** y se genera por la API pública, con las mismas reglas que usa la aplicación. Sirve para presentar el sistema con un conjunto de datos limpio y coherente que recorre todos los estados del certificado del docente tutor.
+Todo lo que crea este script es **ficticio** y se genera por la API pública, con las mismas reglas que usa la aplicación. Sirve para presentar el sistema con un conjunto de datos limpio y coherente que recorre los casos del certificado del docente tutor.
 
 ## Cómo cargarlos
 
@@ -20,16 +20,16 @@ npm run seed:demo
 
 ## Qué crea
 
-| Escuela | Docentes | Estados que muestra |
+| Escuela | Docentes | Qué muestra |
 |---|---|---|
-| Ingeniería de Sistemas | 9 | Aceptada con PDF generado, aprobado, en revisión, observado y sin trámite (puede iniciar); pendiente de aceptar (2); rechazada (1, con motivo); sin asignación (1) |
-| Ingeniería Mecánica Eléctrica | 5 | Aceptada con trámite rechazado; aceptada sin trámite; pendiente de aceptar (2); sin asignación (1) |
-| Administración de Empresas (Sede Central y Filial Bagua Grande) | 9 | Una sola carrera dictada en dos sedes: PDF generado en la Central («Chachapoyas») y otro en la filial («Bagua Grande»); trámite iniciado (2); pendientes de aceptar (3); sin asignación (2) |
-| Ingeniería Mecatrónica (Sede Bagua) | 5 | Aceptada con PDF generado; aceptada con trámite en revisión; aceptada sin trámite; pendiente de aceptar (1); sin asignación (1) |
-| Ingeniería en Ciberseguridad (Sede Bagua) | 4 | Aceptada con trámite aprobado; aceptada con PDF generado; pendiente de aceptar (1); sin asignación (1) |
+| Ingeniería de Sistemas | 9 | Certificado emitido; un docente listo para generar; aceptados sin sesiones; pendiente de aceptar (2); rechazada (1, con motivo); sin asignación (1) |
+| Ingeniería Mecánica Eléctrica | 5 | Certificado anulado; aceptada sin sesiones; pendiente de aceptar (2); sin asignación (1) |
+| Administración de Empresas (Sede Central y Filial Bagua Grande) | 9 | Una sola carrera en dos sedes: certificado emitido en la Central («Chachapoyas») y otro en la filial («Bagua Grande»); aceptados sin sesiones; pendientes de aceptar (3); sin asignación (2) |
+| Ingeniería Mecatrónica (Sede Bagua) | 5 | Certificado emitido; un docente listo para generar; aceptada sin sesiones; pendiente de aceptar (1); sin asignación (1) |
+| Ingeniería en Ciberseguridad (Sede Bagua) | 4 | Certificado emitido; aceptada sin sesiones; pendiente de aceptar (1); sin asignación (1) |
 
 - Las dos escuelas de Bagua (Mecatrónica y Ciberseguridad) se crean aparte en la base (no hay API para crear escuelas) y se asignan a Sede Bagua; el script solo las llena. Administración de Empresas se dicta en la Sede Central y en la Filial Bagua Grande, y el script le asigna ambas sedes. Su certificado imprime la ciudad de esa sede.
-- Una resolución de decanato por escuela, y las imágenes del certificado: logo de la universidad, logo y marca de agua por facultad (FISME y FCEA) y la firma visual del Administrador DBU.
+- Las imágenes del certificado: logo de la universidad, logo y sello de fondo por facultad (FISME y FCEA) y la firma del Administrador DBU. Para los certificados emitidos o listos crea además un tutorado ficticio y una sesión realizada.
 - «Pendiente de aceptar» incluye a los docentes recién designados: designar ya envía la solicitud de aceptación, por eso no hay un estado «sin solicitar» que se pueda crear.
 - Los logotipos son dibujos ficticios, no los institucionales. Se reemplazan desde *Certificados → Diseño del certificado* cuando se entregue el diseño original.
 
@@ -39,15 +39,14 @@ Abrir con el Administrador DBU. **Presentar a 1920 × 1080**; en una pantalla de
 
 1. **Gestión → Periodo académico → Docentes tutores.** La lista de todos los docentes del periodo 2026-II con su designación y el estado de su certificado.
 2. Filtrar por **Designación**: Rechazada (1), Pendiente de aceptar (6), Sin asignación, Aceptada (9).
-3. Filtrar por **Trámite de certificado → PDF generado, sin firma** y pulsar **Ver trámite**: el detalle con evidencias, historial y la acción **Descargar PDF**. Abrir el PDF: lleva logos, marca de agua gráfica y la firma, con la marca «DEMOSTRACIÓN — SIN VALOR».
-4. Volver y filtrar **Aprobado**: ese trámite está listo para generar su certificado (acción **Generar PDF de demostración**).
-5. Con **Aceptada** y **Sin trámite**, pulsar **Iniciar trámite** en un docente: abre el trámite en *Certificados* con las evidencias por revisar.
-6. En **Certificados**, mostrar el trámite *Observado* (con su nota) y el *Rechazado* (con su motivo), y la sección **Diseño del certificado** para subir o cambiar logos, marca de agua y firma.
+3. Filtrar por **Certificado → Emitido** y pulsar **Ver certificado** → **Descargar PDF**.
+4. Filtrar **Sin certificado** y **Aceptada**, y pulsar **Generar certificado** en el docente que ya tiene una sesión realizada.
+5. En **Certificados**, mostrar el *Anulado* (con su motivo) y que sin sesiones realizadas no se puede generar.
+6. Abrir **Diseño del certificado** para subir o cambiar logos, sello, diseño de fondo y firma.
 7. En **Cierre de periodo**, mostrar el cuadro de confirmación, que ahora dice `Nombre del periodo "2026-II"`. No cerrar el periodo si se va a seguir presentando.
 
 ## Lo que se dice claro en la presentación
 
-- Es un certificado **de demostración**: sin valor, sin firma digital. La plantilla y el formato oficiales dependen de decisiones institucionales pendientes (Q20–Q22, Q24 y Q25 del levantamiento).
+- Las personas, los logotipos y las firmas de este guion son **ficticios**: los PDF generados con estos datos no deben entregarse. La firma es una imagen, no una firma digital.
 - La autoridad que firma y el departamento de cada escuela son ficticios y se editan en *Certificados → Diseño del certificado*; el título y el texto del certificado también (no los cambie antes de presentar si no quiere que difieran de los PDF ya generados). En *Sedes*, la Filial Bagua Grande queda marcada como filial.
 - La ciudad de la fecha es la de la sede de la escuela (Configuración → Sedes → «Ciudad de la sede»); si la sede no tiene ciudad se imprime Chachapoyas.
-- La aceptación de la demostración por el Product Owner sigue pendiente (issue #232).

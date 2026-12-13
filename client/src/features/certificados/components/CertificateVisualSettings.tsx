@@ -7,11 +7,15 @@ import { CertificateTextSettings } from './CertificateTextSettings';
 import styles from '../pages/CertificatesPage.module.css';
 
 const labels = {
-  universityLogo: ['Logo de la universidad', 'Se usa en todas las facultades.'],
-  facultyLogo: ['Logo de la facultad', 'Se usa en todas las escuelas de esta facultad.'],
-  watermark: ['Marca de agua gráfica', 'Se aplica a la facultad y se suma a la marca de demostración.'],
-  signature: ['Mi firma visual', 'Se usa en los certificados de esta escuela que generes con tu cuenta.'],
+  universityLogo: ['Logo de la universidad', 'Obligatorio. Se usa en todas las facultades.'],
+  facultyLogo: ['Logo de la facultad', 'Obligatorio. Se usa en todas las escuelas de esta facultad.'],
+  extraLogo: ['Otro logo (opcional)', 'Va arriba, al centro, en los certificados de esta facultad.'],
+  watermark: ['Sello de fondo', 'Marca de agua tenue al centro. No se usa si hay un diseño de fondo.'],
+  design: ['Diseño de fondo (opcional)', 'Una hoja A4 horizontal que reemplaza las franjas y el sello de fondo.'],
+  signature: ['Mi firma', 'Obligatoria. Va en los certificados de esta escuela que generes con tu cuenta.'],
 } as const;
+
+const MB = 1024 * 1024;
 
 function AssetForm({ schoolId, asset }: { schoolId: string; asset: CertificateAssetStatus }) {
   const id = useId();
@@ -23,15 +27,17 @@ function AssetForm({ schoolId, asset }: { schoolId: string; asset: CertificateAs
     onSuccess: async (_, image) => {
       setFile(null);
       await queryClient.invalidateQueries({ queryKey: ['certificate-visual-settings', schoolId] });
-      setNotice(image ? 'Imagen guardada.' : 'Imagen retirada.');
+      setNotice(image ? 'Archivo guardado.' : 'Archivo retirado.');
     },
   });
+  const isDesign = asset.kind === 'design';
+  const limit = (isDesign ? 3 : 1) * MB;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (file && file.size <= 1024 * 1024 && !mutation.isPending) mutation.mutate(file);
+    if (file && file.size <= limit && !mutation.isPending) mutation.mutate(file);
   };
   const [label, help] = labels[asset.kind];
-  const tooLarge = !!file && file.size > 1024 * 1024;
+  const tooLarge = !!file && file.size > limit;
   return (
     <form className={styles.assetForm} onSubmit={submit}>
       <strong>{label}</strong>
@@ -41,8 +47,8 @@ function AssetForm({ schoolId, asset }: { schoolId: string; asset: CertificateAs
           <FileDropzone
             key={mutation.submittedAt && !file ? mutation.submittedAt : 'file'}
             ariaLabel={label}
-            accept="image/png,image/jpeg"
-            hint={file ? `Elegido: ${file.name}` : 'PNG o JPG · máximo 1 MB'}
+            accept={isDesign ? 'application/pdf,image/png,image/jpeg' : 'image/png,image/jpeg'}
+            hint={file ? `Elegido: ${file.name}` : isDesign ? 'PDF, PNG o JPG · máximo 3 MB' : 'PNG o JPG · máximo 1 MB'}
             busy={mutation.isPending}
             onFile={(picked) => {
               mutation.reset();
@@ -54,7 +60,7 @@ function AssetForm({ schoolId, asset }: { schoolId: string; asset: CertificateAs
           {asset.configured && <Button type="button" variant="secondary" size="sm" disabled={mutation.isPending} onClick={() => { setNotice(''); mutation.mutate(null); }}>Quitar</Button>}
         </div>
       )}
-      {tooLarge && <small role="alert">La imagen supera 1 MB.</small>}
+      {tooLarge && <small role="alert">El archivo supera {isDesign ? 3 : 1} MB.</small>}
       {mutation.isError && <small role="alert">{getApiErrorMessage(mutation.error)}</small>}
       <small role="status">{mutation.isPending ? 'Guardando cambio…' : notice}</small>
     </form>
@@ -76,7 +82,7 @@ export function CertificateVisualSettings({ schools, preferredSchool }: { school
   return (
     <details className={styles.visualSettings} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Diseño del certificado</summary>
-      <p>Guarda las imágenes y los textos una vez. Se aplican a los PDF que generes después; los ya generados no cambian. Usa JPG o PNG de hasta 1 MB. La firma visual es una imagen para la demostración.</p>
+      <p>Guarda las imágenes y los textos una vez y cámbialos cuando haga falta. Se aplican a los certificados que generes después; los ya emitidos no cambian.</p>
       <label htmlFor="cert-visual-school">Escuela para configurar el diseño</label>
       <SelectField id="cert-visual-school" value={schoolId} onChange={(event) => setSelected(event.target.value)}>
         {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}

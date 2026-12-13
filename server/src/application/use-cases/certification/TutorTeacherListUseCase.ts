@@ -11,7 +11,7 @@ export type TeacherAcceptance = (typeof TEACHER_ACCEPTANCE_STATES)[number];
 const isAcceptanceState = (value: string): value is TeacherAcceptance => (TEACHER_ACCEPTANCE_STATES as readonly string[]).includes(value);
 
 /** Los trámites anulados o rechazados no cuentan como vigentes: el docente puede iniciar otro. */
-const CLOSED_CERTIFICATE = ['ANULADO', 'RECHAZADO'];
+const CLOSED_CERTIFICATE = ['ANULADO'];
 
 /** Filtro de trámite que significa «sin ningún trámite registrado». */
 export const NO_CERTIFICATE = 'SIN_TRAMITE';

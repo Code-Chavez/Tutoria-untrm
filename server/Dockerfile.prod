@@ -20,6 +20,8 @@ RUN pnpm install --frozen-lockfile --prod
 COPY prisma ./prisma
 RUN pnpm prisma generate
 COPY --from=build /app/dist ./dist
+# Recursos que el servidor lee en ejecución (franjas del certificado).
+COPY assets ./assets
 # Los adjuntos viven en un volumen; el proceso no corre como root.
 RUN mkdir -p /app/storage && chown node:node /app/storage
 USER node

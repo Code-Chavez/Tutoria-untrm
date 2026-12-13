@@ -22,16 +22,6 @@ export interface CertificateRecord {
   pdfSha256: string | null;
 }
 
-export interface CertificateEvidenceRecord {
-  id: string;
-  kind: string;
-  ref: string | null;
-  result: string;
-  comment: string | null;
-  reviewedById: string | null;
-  reviewedAt: Date | null;
-}
-
 export interface CertificateFilters {
   /** Escuelas que quien consulta puede ver; sin este filtro el alcance es total. */
   schoolIds?: string[];
@@ -40,7 +30,7 @@ export interface CertificateFilters {
   status?: string;
 }
 
-/** Un docente con designación aceptada que todavía no tiene un trámite vigente en esa escuela y periodo. */
+/** Un docente con designación aceptada que todavía no tiene un certificado vigente en esa escuela y periodo. */
 export interface CertificateCandidateRecord {
   tutorId: string;
   schoolId: string;
@@ -48,13 +38,12 @@ export interface CertificateCandidateRecord {
   cycles: number[];
 }
 
-/** Lectura de los trámites de certificación (el corte 2 solo consulta; las transiciones llegan en el corte 3). */
+/** Lectura de los certificados emitidos (los trámites de demostración anteriores se conservan en la base y no se leen). */
 export interface CertificateRepository {
   list(filters?: CertificateFilters): Promise<CertificateRecord[]>;
   findById(id: string): Promise<CertificateRecord | null>;
-  evidencesOf(certificateId: string): Promise<CertificateEvidenceRecord[]>;
   /** Dónde está el PDF sin firma y con qué huella se guardó; null si todavía no se generó. */
   pdfLocationOf(certificateId: string): Promise<{ storageKey: string; sha256: string } | null>;
-  /** Docentes con designación ACEPTADA en el periodo, sin trámite vigente (uno anulado o rechazado no cuenta como vigente). */
+  /** Docentes con designación ACEPTADA en el periodo, sin certificado vigente (uno anulado no cuenta). */
   candidatesFor(filters: { periodId: string; schoolIds?: string[]; schoolId?: string }): Promise<CertificateCandidateRecord[]>;
 }

@@ -1,34 +1,60 @@
 import { createHash } from 'node:crypto';
 import { CertificatePdfRenderer } from '@application/ports/CertificatePdfRenderer';
 import { EvidenceStorage, StoredFileReader } from '@application/ports/EvidenceStorage';
-import { DEFAULT_CERTIFICATE_CITY, DEMO_TEMPLATE, composeCertificateText } from '@domain/certification/certificateDocument';
-import { DEMO_SEQUENCE_SCOPE, deriveAcronym, formatDemoCertificateNumber } from '@domain/certification/certificateNumber';
-import { InvalidTransitionError, applyTransition } from '@domain/certification/certificateWorkflow';
+import { CERTIFICATE_TEMPLATE, DEFAULT_CERTIFICATE_CITY, composeCertificateText, peruDate } from '@domain/certification/certificateDocument';
+import { deriveAcronym, formatCertificateNumber, schoolRegistryAcronym } from '@domain/certification/certificateNumber';
 import { AcademicPeriodRepository } from '@domain/repositories/AcademicPeriodRepository';
 import { AuditLogRepository } from '@domain/repositories/AuditLogRepository';
-import { CertificateRepository } from '@domain/repositories/CertificateRepository';
+import { CampusRepository } from '@domain/repositories/CampusRepository';
+import { CertificateFactsReader } from '@domain/repositories/CertificateFactsReader';
+import { CertificateRecord, CertificateRepository } from '@domain/repositories/CertificateRepository';
+import { CertificateSchoolSettingsRepository } from '@domain/repositories/CertificateSchoolSettingsRepository';
 import { CertificateTemplateRepository } from '@domain/repositories/CertificateTemplateRepository';
 import { CertificateWorkflowRepository } from '@domain/repositories/CertificateWorkflowRepository';
-import { CommitteeResolutionRepository } from '@domain/repositories/CommitteeResolutionRepository';
+import { CycleTutorRepository } from '@domain/repositories/CycleTutorRepository';
 import { FacultyRepository } from '@domain/repositories/FacultyRepository';
 import { SchoolRepository } from '@domain/repositories/SchoolRepository';
 import { UserRepository } from '@domain/repositories/UserRepository';
-import { CertificateScopeResolver } from './CertificateQueryUseCases';
-import { CertificateSchoolNotFoundError, CertificateStateError, CertificateStep, InvalidCertificateInputError } from './CertificateWorkflowUseCases';
+import { CertificateNotFoundError, CertificateScope, CertificateScopeResolver } from './CertificateQueryUseCases';
+import type { CertificateAssetKind, CertificateVisualSettings } from './CertificateVisualSettings';
 
-/** El modo de demostración está desactivado (en producción se activa solo con un parámetro explícito). */
-export class DemoModeDisabledError extends Error {
-  constructor() {
-    super('El modo de demostración de certificados está desactivado en este entorno');
-    this.name = 'DemoModeDisabledError';
+/** Datos de entrada que no cumplen las reglas (falta un motivo, un docente que no existe…). */
+export class InvalidCertificateInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidCertificateInputError';
   }
 }
 
-/** Falta un dato para generar el certificado (la resolución de decanato, la escuela, el docente…). */
+/** La acción no procede en el estado actual del certificado. */
+export class CertificateStateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CertificateStateError';
+  }
+}
+
+/** El docente no llevó la tutoría en esa escuela y periodo. */
+export class CertificateNotEligibleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CertificateNotEligibleError';
+  }
+}
+
+/** Falta algo para generar el documento (un logotipo, la firma de quien emite, datos de la escuela…). */
 export class CertificateNotReadyError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'CertificateNotReadyError';
+  }
+}
+
+/** La escuela está fuera del alcance de quien actúa: se responde como si no existiera. */
+export class CertificateSchoolNotFoundError extends Error {
+  constructor() {
+    super('Escuela no encontrada');
+    this.name = 'CertificateSchoolNotFoundError';
   }
 }
 
@@ -41,169 +67,116 @@ export class CertificateFileIntegrityError extends Error {
 }
 
 const sha256 = (buffer: Buffer): string => createHash('sha256').update(buffer).digest('hex');
-const covers = (scope: Awaited<ReturnType<CertificateScopeResolver['resolve']>>, schoolId: string): boolean => scope.kind === 'ALL' || scope.schoolIds.includes(schoolId);
+const covers = (scope: CertificateScope, schoolId: string): boolean => scope.kind === 'ALL' || scope.schoolIds.includes(schoolId);
 
-const NUMBER_MIN = 3;
-const NUMBER_MAX = 60;
+const REQUIRED_IMAGES: [CertificateAssetKind, string][] = [
+  ['universityLogo', 'el logo de la universidad'],
+  ['facultyLogo', 'el logo de la facultad'],
+  ['signature', 'tu firma'],
+];
 
-export interface ResolutionInput {
+export interface IssueCertificateInput {
+  tutorId: string;
   periodId: string;
   schoolId: string;
-  number: string;
-  issuedOn: string;
+  /** Sede donde se emite, cuando la escuela se dicta en varias: su ciudad va en la fecha. */
+  campusId?: string | null;
+  /** Grado académico del docente; si llega (aunque sea vacío) queda guardado en su ficha. */
+  tutorDegree?: string | null;
 }
 
-/** Guarda la resolución de decanato de una escuela y periodo (una sola: guardar de nuevo la reemplaza). */
-export class SaveCommitteeResolutionUseCase {
-  constructor(
-    private readonly scopes: CertificateScopeResolver,
-    private readonly schools: SchoolRepository,
-    private readonly periods: AcademicPeriodRepository,
-    private readonly resolutions: CommitteeResolutionRepository,
-    private readonly audit: AuditLogRepository,
-    private readonly now: () => Date = () => new Date(),
-  ) {}
-
-  async execute(requesterId: string, input: ResolutionInput, ip?: string | null) {
-    const scope = await this.scopes.resolve(requesterId);
-    const school = await this.schools.findById(input.schoolId);
-    if (!school || !covers(scope, school.id)) throw new CertificateSchoolNotFoundError();
-    if (!(await this.periods.findById(input.periodId))) throw new InvalidCertificateInputError('El periodo no existe');
-    const number = input.number.trim();
-    if (number.length < NUMBER_MIN || number.length > NUMBER_MAX) throw new InvalidCertificateInputError(`El número de la resolución debe tener entre ${NUMBER_MIN} y ${NUMBER_MAX} caracteres`);
-    const issuedOn = new Date(`${input.issuedOn}T00:00:00.000Z`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.issuedOn) || Number.isNaN(issuedOn.getTime()) || issuedOn.getUTCFullYear() < 2000) throw new InvalidCertificateInputError('La fecha de la resolución no es válida');
-    if (issuedOn.getTime() > this.now().getTime() + 24 * 3_600_000) throw new InvalidCertificateInputError('La fecha de la resolución no puede ser futura');
-
-    const saved = await this.resolutions.upsert({ periodId: input.periodId, schoolId: school.id, number, issuedOn, createdById: requesterId });
-    await this.audit.create({ userId: requesterId, action: 'COMMITTEE_RESOLUTION_SAVED', entity: 'CommitteeResolution', entityId: saved.id, details: school.name, ipAddress: ip ?? null });
-    return saved;
-  }
-}
-
-export interface CommitteeResolutionView {
-  id: string;
-  periodId: string;
-  periodName: string;
-  schoolId: string;
-  schoolName: string;
-  number: string;
-  issuedOn: Date;
-}
-
-export class ListCommitteeResolutionsUseCase {
-  constructor(
-    private readonly scopes: CertificateScopeResolver,
-    private readonly resolutions: CommitteeResolutionRepository,
-    private readonly schools: SchoolRepository,
-    private readonly periods: AcademicPeriodRepository,
-  ) {}
-
-  async execute(requesterId: string, filters: { periodId?: string; schoolId?: string } = {}): Promise<CommitteeResolutionView[]> {
-    const scope = await this.scopes.resolve(requesterId);
-    const rows = await this.resolutions.list({ ...filters, ...(scope.kind === 'SCHOOLS' && { schoolIds: scope.schoolIds }) });
-    const schools = new Map((await this.schools.findAll()).map((s) => [s.id, s.name]));
-    const periods = new Map((await this.periods.findAll()).map((p) => [p.id, p.name]));
-    return rows.map((r) => ({ id: r.id, periodId: r.periodId, periodName: periods.get(r.periodId) ?? '', schoolId: r.schoolId, schoolName: schools.get(r.schoolId) ?? '', number: r.number, issuedOn: r.issuedOn }));
-  }
-}
-
-export interface GenerateCertificateDeps {
+export interface IssueCertificateDeps {
   schools: SchoolRepository;
   faculties: FacultyRepository;
   users: UserRepository;
   periods: AcademicPeriodRepository;
-  resolutions: CommitteeResolutionRepository;
+  cycleTutors: CycleTutorRepository;
+  facts: CertificateFactsReader;
   templates: CertificateTemplateRepository;
   renderer: CertificatePdfRenderer;
-  campuses: Pick<import('@domain/repositories/CampusRepository').CampusRepository, 'findById'> & Partial<Pick<import('@domain/repositories/CampusRepository').CampusRepository, 'campusIdsOf'>>;
-  /** Departamento académico y autoridad que firma, configurados por escuela. */
-  schoolSettings?: Pick<import('@domain/repositories/CertificateSchoolSettingsRepository').CertificateSchoolSettingsRepository, 'find'>;
-  visuals?: Pick<import('./CertificateVisualSettings').CertificateVisualSettings, 'forDocument'>;
+  campuses: Pick<CampusRepository, 'findById'> & Partial<Pick<CampusRepository, 'campusIdsOf'>>;
+  schoolSettings: Pick<CertificateSchoolSettingsRepository, 'find'>;
+  visuals: Pick<CertificateVisualSettings, 'forDocument'>;
   storage: EvidenceStorage;
-  /** `CERTIFICATE_DEMO_MODE`: sin plantilla oficial solo existen certificados de demostración. */
-  demoMode: boolean;
 }
 
 /**
- * Genera el PDF sin firma de un trámite APROBADO y le asigna su número. El número, el estado y la referencia al archivo se escriben
- * en la misma transacción que bloquea el trámite: si algo falla o se revierte, el número no se consume y el archivo guardado se
- * borra; dos generaciones simultáneas dejan un solo PDF y un solo número (la segunda encuentra el trámite ya generado).
+ * Emite el certificado en un solo paso. El único requisito de fondo es que el docente haya llevado la tutoría: designación aceptada
+ * en esa escuela y periodo y al menos una sesión realizada. El registro, el número y la referencia al archivo se escriben en la misma
+ * transacción: si algo falla no queda nada, el número no se consume y el archivo guardado se borra.
  */
-export class GenerateCertificateUseCase extends CertificateStep {
+export class IssueCertificateUseCase {
   constructor(
-    scopes: CertificateScopeResolver,
-    certificates: CertificateRepository,
-    workflow: CertificateWorkflowRepository,
-    audit: AuditLogRepository,
-    private readonly deps: GenerateCertificateDeps,
-    now: () => Date = () => new Date(),
-  ) {
-    super(scopes, certificates, workflow, audit, now);
-  }
+    private readonly scopes: CertificateScopeResolver,
+    private readonly workflow: CertificateWorkflowRepository,
+    private readonly audit: AuditLogRepository,
+    private readonly deps: IssueCertificateDeps,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
-  async execute(requesterId: string, id: string, ip?: string | null, campusId?: string | null) {
-    if (!this.deps.demoMode) throw new DemoModeDisabledError();
-    const row = await this.visible(requesterId, id);
-    if (!row.isDemo) throw new CertificateStateError('No hay plantilla oficial: solo se generan certificados de demostración');
-    try {
-      applyTransition(row.status, 'GENERATE', { isDemo: row.isDemo });
-    } catch (error) {
-      if (error instanceof InvalidTransitionError) throw new CertificateStateError(error.message);
-      throw error;
-    }
+  async execute(requesterId: string, input: IssueCertificateInput, ip?: string | null): Promise<CertificateRecord> {
+    const scope = await this.scopes.resolve(requesterId);
+    const school = await this.deps.schools.findById(input.schoolId);
+    if (!school || !covers(scope, school.id)) throw new CertificateSchoolNotFoundError();
+    const period = await this.deps.periods.findById(input.periodId);
+    if (!period) throw new InvalidCertificateInputError('El periodo no existe');
+    const tutor = await this.deps.users.findById(input.tutorId);
+    if (!tutor || tutor.isActive === false) throw new InvalidCertificateInputError('El docente no existe o está inactivo');
+    const degree = typeof input.tutorDegree === 'string' ? input.tutorDegree.trim().replace(/\s+/g, ' ') : undefined;
+    if (degree !== undefined && (degree.length > 20 || /\p{Cc}/u.test(degree))) throw new InvalidCertificateInputError('El grado académico admite hasta 20 caracteres (por ejemplo, «Mg.»)');
 
-    const resolution = await this.deps.resolutions.find(row.periodId, row.schoolId);
-    if (!resolution) throw new CertificateNotReadyError('Registra la resolución de decanato de la escuela y el periodo antes de generar el certificado');
-    const school = await this.deps.schools.findById(row.schoolId);
-    const faculty = school ? (await this.deps.faculties.findAll()).find((f) => f.id === school.facultyId) : undefined;
-    const tutor = await this.deps.users.findById(row.tutorId);
-    const period = await this.deps.periods.findById(row.periodId);
-    if (!school || !faculty || !tutor || !period) throw new CertificateNotReadyError('Faltan datos de la escuela, la facultad, el docente o el periodo para generar el certificado');
-    const template = await this.deps.templates.ensure({ ...DEMO_TEMPLATE, isDemo: true });
-    // La ciudad de la fecha es la de la sede de la escuela; sin sede o sin ciudad configurada se usa la predeterminada.
-    // Una escuela puede dictarse en varias sedes (central y filial): quien emite elige la sede y se imprime su ciudad; sin elegir, la principal.
-    if (campusId) {
+    const accepted = (await this.deps.cycleTutors.listByTutor(period.id, tutor.id)).find((a) => a.schoolId === school.id && a.acceptanceStatus === 'ACEPTADA');
+    if (!accepted) throw new CertificateNotEligibleError('El docente no tiene una designación aceptada en esa escuela y periodo');
+    const facts = await this.deps.facts.factsFor({ assignmentId: accepted.id, periodId: period.id, tutorId: tutor.id });
+    if (facts.sessionsHeld < 1) throw new CertificateNotEligibleError('El docente todavía no tiene ninguna sesión de tutoría realizada en el periodo');
+
+    const faculty = (await this.deps.faculties.findAll()).find((f) => f.id === school.facultyId);
+    if (!faculty) throw new CertificateNotReadyError('La escuela no tiene una facultad registrada');
+    const visuals = await this.deps.visuals.forDocument(requesterId, school.id, faculty.id);
+    const missing = REQUIRED_IMAGES.filter(([kind]) => !visuals[kind]).map(([, label]) => label);
+    if (missing.length > 0) throw new CertificateNotReadyError(`Antes de emitir, carga en «Diseño del certificado»: ${missing.join(', ')}`);
+
+    // Una escuela puede dictarse en varias sedes: quien emite elige y se imprime la ciudad; sin elegir, la principal.
+    if (input.campusId) {
       const taughtIn = (await this.deps.campuses.campusIdsOf?.(school.id)) ?? (school.campusId ? [school.campusId] : []);
-      if (!taughtIn.includes(campusId)) throw new InvalidCertificateInputError('La escuela no se dicta en la sede elegida');
+      if (!taughtIn.includes(input.campusId)) throw new InvalidCertificateInputError('La escuela no se dicta en la sede elegida');
     }
-    const chosenCampusId = campusId || school.campusId || null;
-    const campus = chosenCampusId ? await this.deps.campuses.findById(chosenCampusId) : null;
-    const city = campus?.city?.trim() || DEFAULT_CERTIFICATE_CITY;
+    const campusId = input.campusId || school.campusId || null;
+    const campus = campusId ? await this.deps.campuses.findById(campusId) : null;
 
-    const configured = await this.deps.schoolSettings?.find(school.id);
-    const visuals = await this.deps.visuals?.forDocument(requesterId, school.id, faculty.id);
-    const signer = visuals?.signature ? await this.deps.users.findById(requesterId) : null;
+    const configured = await this.deps.schoolSettings.find(school.id);
+    const signer = await this.deps.users.findById(requesterId);
+    const signerDegree = await this.deps.facts.degreeOf(requesterId);
+    const signatoryName = configured?.signatoryName || [signerDegree, signer?.firstName, signer?.lastName].filter(Boolean).join(' ');
+    const tutorDegree = degree === undefined ? await this.deps.facts.degreeOf(tutor.id) : degree || null;
+    const template = await this.deps.templates.ensure({ ...CERTIFICATE_TEMPLATE, isDemo: false });
+
     let savedKey: string | undefined;
+    let issued: CertificateRecord;
     try {
-      const updated = await this.move(id, async (current, _evidences, tools) => {
-        const status = applyTransition(current.status, 'GENERATE', { isDemo: current.isDemo });
+      issued = await this.workflow.issue({ periodId: period.id, schoolId: school.id, tutorId: tutor.id, assignmentId: accepted.id, createdById: requesterId }, async (tools) => {
         const issuedOn = this.now();
-        const year = issuedOn.getUTCFullYear();
-        const number = formatDemoCertificateNumber(await tools.nextSequence(DEMO_SEQUENCE_SCOPE, year), year, deriveAcronym(faculty.name), deriveAcronym(school.name));
-        const tutorName = `${tutor.firstName} ${tutor.lastName}`;
-        // Sin departamento académico configurado se usa el nombre de la escuela y la instantánea lo deja dicho.
+        const year = peruDate(issuedOn).getUTCFullYear();
+        const facultyAcronym = deriveAcronym(faculty.name);
+        const schoolAcronym = schoolRegistryAcronym(school.name);
+        const number = formatCertificateNumber(await tools.nextSequence(`${facultyAcronym}-${schoolAcronym}`, year), year, facultyAcronym, schoolAcronym);
         const printed = {
           number,
-          tutorName,
+          tutorName: `${tutor.firstName} ${tutor.lastName}`,
+          tutorDegree,
           schoolName: school.name,
           facultyName: faculty.name,
           department: configured?.department || school.name,
           periodName: period.name,
-          resolutionNumber: resolution.number,
-          city,
+          city: campus?.city?.trim() || DEFAULT_CERTIFICATE_CITY,
           issuedOn,
-          signatoryName: configured?.signatoryName ?? null,
-          signatoryRole: configured?.signatoryRole ?? null,
+          signatoryName,
+          signatoryRole: configured?.signatoryRole || `Director de Escuela de ${school.name}`,
         };
-        const text = composeCertificateText({ ...printed, title: template.title, bodyTemplate: template.bodyText });
-        if (signer && !printed.signatoryName) {
-          text.signatory = [`${signer.firstName} ${signer.lastName}`, 'Firma visual de demostración', faculty.name];
-        }
-        const buffer = await this.deps.renderer.render(text, visuals);
+        const buffer = await this.deps.renderer.render(composeCertificateText({ ...printed, title: template.title, bodyTemplate: template.bodyText }), visuals);
         savedKey = await this.deps.storage.save(buffer, `${number}.pdf`);
         return {
-          status,
+          status: 'EMITIDO',
           number,
           templateId: template.id,
           unsignedSha256: sha256(buffer),
@@ -214,23 +187,53 @@ export class GenerateCertificateUseCase extends CertificateStep {
             schoolId: school.id,
             facultyId: faculty.id,
             periodId: period.id,
-            resolutionIssuedOn: resolution.issuedOn,
-            departmentIsPlaceholder: !configured?.department,
             campusId: campus?.id ?? null,
             campusName: campus?.name ?? null,
             template: { id: template.id, name: template.name, version: template.version, title: template.title },
-            ...(signer && { visualSignatureOwnerId: signer.id }),
-            demo: true,
+            visualSignatureOwnerId: requesterId,
+            sessionsHeld: facts.sessionsHeld,
           },
         };
       });
-      await this.record(requesterId, 'CERTIFICATE_GENERATED', id, `${updated.number} → ${updated.status}`, ip);
-      return updated;
     } catch (error) {
       // La transacción no confirmó: el archivo que se alcanzó a guardar queda huérfano y se borra.
       if (savedKey) await this.deps.storage.delete(savedKey).catch(() => undefined);
       throw error;
     }
+    if (degree !== undefined) await this.deps.facts.saveDegree(tutor.id, degree || null);
+    await this.audit.create({ userId: requesterId, action: 'CERTIFICATE_GENERATED', entity: 'Certificate', entityId: issued.id, details: `${issued.number} → ${issued.status}`, ipAddress: ip ?? null });
+    return issued;
+  }
+}
+
+const REASON_MIN = 10;
+const REASON_MAX = 500;
+
+/** Anula un certificado: motivo obligatorio, con quién y cuándo. El número no se reutiliza. */
+export class VoidCertificateUseCase {
+  constructor(
+    private readonly scopes: CertificateScopeResolver,
+    private readonly certificates: CertificateRepository,
+    private readonly workflow: CertificateWorkflowRepository,
+    private readonly audit: AuditLogRepository,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  async execute(requesterId: string, id: string, input: { reason?: unknown }, ip?: string | null): Promise<CertificateRecord> {
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (reason.length < REASON_MIN || reason.length > REASON_MAX) throw new InvalidCertificateInputError(`El motivo de la anulación debe tener entre ${REASON_MIN} y ${REASON_MAX} caracteres`);
+    const scope = await this.scopes.resolve(requesterId);
+    const row = await this.certificates.findById(id);
+    if (!row || !covers(scope, row.schoolId)) throw new CertificateNotFoundError();
+    const voidedAt = this.now();
+    const updated = await this.workflow.transition(id, (current) => {
+      if (current.status !== 'EMITIDO') throw new CertificateStateError('El certificado ya está anulado');
+      return { status: 'ANULADO', voidedById: requesterId, voidedAt, voidReason: reason };
+    });
+    if (!updated) throw new CertificateNotFoundError();
+    // Nunca se guarda el texto libre en la bitácora: solo qué pasó, con qué certificado y quién.
+    await this.audit.create({ userId: requesterId, action: 'CERTIFICATE_VOIDED', entity: 'Certificate', entityId: id, details: `→ ${updated.status}`, ipAddress: ip ?? null });
+    return updated;
   }
 }
 
@@ -239,23 +242,20 @@ export interface CertificatePdf {
   fileName: string;
 }
 
-/** Entrega el PDF sin firma a quien lo ve; verifica la huella sobre los mismos bytes que envía. Fuera del alcance: «no encontrado». */
-export class DownloadCertificatePdfUseCase extends CertificateStep {
+/** Entrega el PDF a quien lo ve; verifica la huella sobre los mismos bytes que envía. Fuera del alcance: «no encontrado». */
+export class DownloadCertificatePdfUseCase {
   constructor(
-    scopes: CertificateScopeResolver,
-    certificates: CertificateRepository,
-    workflow: CertificateWorkflowRepository,
-    audit: AuditLogRepository,
+    private readonly scopes: CertificateScopeResolver,
+    private readonly certificates: CertificateRepository,
     private readonly reader: StoredFileReader,
-    now: () => Date = () => new Date(),
-  ) {
-    super(scopes, certificates, workflow, audit, now);
-  }
+  ) {}
 
   async execute(requesterId: string, id: string): Promise<CertificatePdf> {
-    const row = await this.visible(requesterId, id);
+    const scope = await this.scopes.resolve(requesterId);
+    const row = await this.certificates.findById(id);
+    if (!row || !covers(scope, row.schoolId)) throw new CertificateNotFoundError();
     const location = await this.certificates.pdfLocationOf(id);
-    if (!location || !row.number) throw new CertificateStateError('El certificado todavía no tiene un PDF generado');
+    if (!location || !row.number) throw new CertificateStateError('El certificado no tiene un PDF');
     let buffer: Buffer;
     try {
       buffer = await this.reader.read(location.storageKey);

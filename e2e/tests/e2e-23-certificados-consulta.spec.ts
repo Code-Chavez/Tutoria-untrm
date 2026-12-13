@@ -4,9 +4,9 @@ import { api, apiLogin, apiPublic } from '../support/api';
 import { loginUi } from '../support/ui';
 
 // E2E-23 (certificación del docente tutor, corte 2: permisos y consulta): los permisos nuevos se ven y se eligen en la pantalla de
-// roles; una cuenta solo consulta los trámites de su escuela, el permiso retirado rige en la siguiente solicitud y una cuenta sin
-// autorización no puede consultar ni concederse nada. Los trámites todavía no se crean por la aplicación (corte 3), por lo que aquí
-// se comprueba el permiso y el alcance con la lista vacía; el contenido por escuela lo cubre la prueba de integración del servidor.
+// roles; una cuenta solo consulta los certificados de su escuela, el permiso retirado rige en la siguiente solicitud y una cuenta sin
+// autorización no puede consultar ni concederse nada. Aquí se comprueban el permiso y el alcance;
+// el contenido por escuela lo cubre E2E-24 y la prueba de integración del servidor.
 // Todo con roles y cuentas ficticios creados por la propia prueba.
 test.describe.configure({ mode: 'serial' });
 
@@ -15,7 +15,7 @@ const roleName = `Consulta de certificados E2E ${stamp}`;
 const plainRoleName = `Sin certificados E2E ${stamp}`;
 const PASSWORD = 'Prueba2026!x';
 const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
-const CERTIFICATE_PERMISSIONS = ['certificados:registrar', 'certificados:aprobar', 'certificados:emitir', 'certificados:consultar', 'certificados:descargar', 'certificados:administrar'];
+const CERTIFICATE_PERMISSIONS = ['certificados:emitir', 'certificados:consultar', 'certificados:descargar', 'certificados:administrar'];
 
 interface Named {
   id: string;
@@ -68,13 +68,13 @@ test('1. los permisos de certificación aparecen en la pantalla de roles y se pu
   await page.getByLabel('Descripción', { exact: true }).fill('Consulta de certificados, ficticio (E2E)');
   for (const code of CERTIFICATE_PERMISSIONS) await expect(page.getByRole('checkbox', { name: new RegExp(code) }), `permiso ${code} en la pantalla`).toBeVisible();
   await page.getByRole('checkbox', { name: /certificados:consultar/ }).check();
-  await page.getByRole('checkbox', { name: /certificados:aprobar/ }).check();
+  await page.getByRole('checkbox', { name: /certificados:descargar/ }).check();
   await page.getByRole('button', { name: 'Crear rol' }).click();
   await expect(page.getByRole('button', { name: new RegExp(roleName) })).toBeVisible();
 
   const roles = new Map(list<RoleRow>((await api(s.adminToken, 'GET', '/roles')).body, 'roles').map((r) => [r.name, r]));
   const created = roles.get(roleName);
-  expect(created?.permissions?.map((p) => p.code).sort()).toEqual(['certificados:aprobar', 'certificados:consultar']);
+  expect(created?.permissions?.map((p) => p.code).sort()).toEqual(['certificados:consultar', 'certificados:descargar']);
   s.roleId = created!.id;
 });
 
@@ -107,7 +107,7 @@ test('3. una cuenta con el permiso consulta solo lo de su escuela; sin alcance n
   expect(foreign.status).toBe(200);
   expect(foreign.body.certificates).toEqual([]);
 
-  // Un trámite que no existe y uno mal escrito responden 404; filtros inválidos, 400.
+  // Un certificado que no existe y uno mal escrito responden 404; filtros inválidos, 400.
   expect((await api(s.viewer.token, 'GET', `/certificates/${UNKNOWN_ID}`)).status).toBe(404);
   expect((await api(s.viewer.token, 'GET', '/certificates/no-es-un-uuid')).status).toBe(404);
   expect((await api(s.viewer.token, 'GET', '/certificates?status=INVENTADO')).status).toBe(400);
@@ -116,11 +116,11 @@ test('3. una cuenta con el permiso consulta solo lo de su escuela; sin alcance n
 
 test('4. al retirar el permiso con la sesión abierta, la siguiente solicitud queda bloqueada', async () => {
   expect((await api(s.viewer.token, 'GET', '/certificates')).status).toBe(200);
-  const updated = await api(s.adminToken, 'PUT', `/roles/${s.roleId}`, { permissions: ['certificados:aprobar'] });
+  const updated = await api(s.adminToken, 'PUT', `/roles/${s.roleId}`, { permissions: ['certificados:descargar'] });
   expect(updated.status).toBe(200);
   expect((await api(s.viewer.token, 'GET', '/certificates')).status).toBe(403);
   // Se devuelve el permiso: vuelve a consultar, con el alcance que tenía definido.
-  expect((await api(s.adminToken, 'PUT', `/roles/${s.roleId}`, { permissions: ['certificados:aprobar', 'certificados:consultar'] })).status).toBe(200);
+  expect((await api(s.adminToken, 'PUT', `/roles/${s.roleId}`, { permissions: ['certificados:descargar', 'certificados:consultar'] })).status).toBe(200);
   expect((await api(s.viewer.token, 'GET', '/certificates')).status).toBe(200);
 });
 

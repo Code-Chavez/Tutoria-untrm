@@ -1,7 +1,6 @@
 import { prisma } from '../../src/infrastructure/database/prisma';
 import { TEST_PERIOD_CREATED_AT } from '../helpers/currentPeriod';
 import { PrismaCertificateSequenceRepository } from '../../src/infrastructure/repositories/PrismaCertificateSequenceRepository';
-import { DEMO_SEQUENCE_SCOPE } from '../../src/domain/certification/certificateNumber';
 
 /**
  * Modelo de datos de la certificación del docente tutor (corte 1) sobre la base real: la numeración es atómica aunque varias
@@ -26,7 +25,7 @@ describe('certificación del docente tutor: modelo de datos (corte 1)', () => {
   let seq = 0;
 
   const nextInTx = (s: string, year = YEAR) => prisma.$transaction((tx) => new PrismaCertificateSequenceRepository(tx).next(s, year));
-  const uniqueNumber = () => `DEMO-${stamp}-${(seq += 1)}`;
+  const uniqueNumber = () => `${stamp}-${(seq += 1)}`;
   const create = async (data: Record<string, unknown> = {}) => {
     const row = await prisma.certificate.create({
       data: { periodId, schoolId, tutorId, createdById: adminId, ...data } as never,
@@ -87,20 +86,15 @@ describe('certificación del docente tutor: modelo de datos (corte 1)', () => {
       expect(await nextInTx(scope)).toBe(22);
     }));
 
-    it('el ámbito de demostración es independiente de cualquier otro', guard(async () => {
-      expect(DEMO_SEQUENCE_SCOPE).toBe('DEMO');
-      expect(DEMO_SEQUENCE_SCOPE).not.toBe(scope);
-    }));
-
     it('el contador no admite valores negativos', guard(async () => {
       await expect(prisma.certificateSequence.create({ data: { scope: `${scope}-neg`, year: YEAR, last: -1 } })).rejects.toThrow(/certificate_sequences_last_check/);
     }));
   });
 
   describe('restricciones impuestas por la base', () => {
-    it('un trámite nuevo nace INICIADO, de demostración y sin número', guard(async () => {
+    it('un certificado nuevo nace EMITIDO y no es de demostración', guard(async () => {
       const row = await create();
-      expect(row).toMatchObject({ status: 'INICIADO', isDemo: true, number: null });
+      expect(row).toMatchObject({ status: 'EMITIDO', isDemo: false, number: null });
       await prisma.certificate.update({ where: { id: row.id }, data: { status: 'ANULADO', voidReason: 'prueba', voidedById: adminId } });
     }));
 
@@ -116,7 +110,7 @@ describe('certificación del docente tutor: modelo de datos (corte 1)', () => {
 
     it('el número lleva el prefijo DEMO- si y solo si el certificado es de demostración', guard(async () => {
       await expect(create({ isDemo: true, number: `001-2026/UNTRM/FAC-ESC-${stamp}` })).rejects.toThrow(/certificates_number_demo_prefix_check/);
-      await expect(create({ isDemo: false, number: uniqueNumber() })).rejects.toThrow(/certificates_number_demo_prefix_check/);
+      await expect(create({ isDemo: false, number: `DEMO-${stamp}-x` })).rejects.toThrow(/certificates_number_demo_prefix_check/);
     }));
 
     it('el número de registro no se repite', guard(async () => {

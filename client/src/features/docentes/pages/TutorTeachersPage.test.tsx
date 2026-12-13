@@ -47,7 +47,7 @@ function Probe() {
   return <output data-testid="where">{`${location.pathname}${location.search}`}</output>;
 }
 
-const renderPage = (permissions = ['certificados:consultar', 'certificados:registrar'], url = '/docentes-tutores') =>
+const renderPage = (permissions = ['certificados:consultar', 'certificados:emitir'], url = '/docentes-tutores') =>
   render(
     <AuthContext.Provider value={auth(permissions)}>
       <MemoryRouter initialEntries={[url]}>
@@ -73,7 +73,7 @@ describe('TutorTeachersPage', () => {
       teacher(),
       teacher({ tutorId: 't2', tutorName: 'Docente Sin Cargo', cycles: [], acceptance: 'SIN_ASIGNACION', canStartCertificate: false }),
       teacher({ tutorId: 't3', tutorName: 'Docente Pendiente', cycles: [{ cycle: 2, acceptance: 'PENDIENTE' }], acceptance: 'PENDIENTE', canStartCertificate: false }),
-      teacher({ tutorId: 't4', tutorName: 'Docente En Trámite', certificateId: 'c9', certificateStatus: 'EN_REVISION', canStartCertificate: false }),
+      teacher({ tutorId: 't4', tutorName: 'Docente En Trámite', certificateId: 'c9', certificateStatus: 'EMITIDO', canStartCertificate: false }),
     ]);
   });
 
@@ -82,9 +82,9 @@ describe('TutorTeachersPage', () => {
     const row = (await screen.findByText('Docente Ficticio')).closest('tr') as HTMLElement;
     expect(within(row).getByText('Ingeniería de Sistemas')).toBeInTheDocument();
     expect(within(row).getByText('Ciclo 3: Aceptada')).toBeInTheDocument();
-    expect(within(row).getByText('Sin trámite')).toBeInTheDocument();
+    expect(within(row).getByText('Sin certificado')).toBeInTheDocument();
     const inReview = screen.getByText('Docente En Trámite').closest('tr') as HTMLElement;
-    expect(within(inReview).getByText('En revisión')).toBeInTheDocument();
+    expect(within(inReview).getByText('Emitido')).toBeInTheDocument();
     expect(screen.getByText(/Periodo 2026-II/)).toBeInTheDocument();
     expect(teachers.list).toHaveBeenCalledWith({ periodId: 'p1', schoolId: '', status: '', certificateStatus: '', q: '' });
   });
@@ -105,7 +105,7 @@ describe('TutorTeachersPage', () => {
     await screen.findByText('Docente Ficticio');
     await user.selectOptions(screen.getByLabelText('Escuela profesional'), 's2');
     await user.selectOptions(screen.getByLabelText('Designación'), 'PENDIENTE');
-    await user.selectOptions(screen.getByLabelText('Trámite de certificado'), 'SIN_TRAMITE');
+    await user.selectOptions(screen.getByLabelText('Certificado'), 'SIN_TRAMITE');
     await user.type(screen.getByLabelText('Buscar por nombre'), 'ana');
     await waitFor(() => expect(teachers.list).toHaveBeenLastCalledWith({ periodId: 'p1', schoolId: 's2', status: 'PENDIENTE', certificateStatus: 'SIN_TRAMITE', q: 'ana' }));
     expect(where()).toContain('escuela=s2');
@@ -123,34 +123,23 @@ describe('TutorTeachersPage', () => {
   it('«Ver trámite» abre el trámite en la pantalla de Certificados', async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Ver trámite de Docente En Trámite' }));
+    await user.click(await screen.findByRole('button', { name: 'Ver certificado de Docente En Trámite' }));
     expect(where()).toBe('/docentes-tutores?periodo=p1&escuela=s1&certificado=c9'.replace('/docentes-tutores', '/certificados'));
   });
 
-  it('«Iniciar trámite» aparece solo con designación aceptada, sin trámite vigente y con permiso de registrar; al iniciarlo abre el trámite', async () => {
+  it('«Generar certificado» aparece solo con designación aceptada, sin certificado vigente y con permiso de emitir; lleva a la pantalla de certificados', async () => {
     const user = userEvent.setup();
-    certificates.start.mockResolvedValue({ id: 'nuevo' } as never);
     renderPage();
-    expect(await screen.findAllByRole('button', { name: /Iniciar trámite de/ })).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'Iniciar trámite de Docente Ficticio' }));
-    await waitFor(() => expect(certificates.start).toHaveBeenCalledWith({ tutorId: 't1', periodId: 'p1', schoolId: 's1' }));
-    await waitFor(() => expect(where()).toBe('/certificados?periodo=p1&escuela=s1&certificado=nuevo'));
+    expect(await screen.findAllByRole('button', { name: /Generar certificado de/ })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Generar certificado de Docente Ficticio' }));
+    expect(where()).toBe('/certificados?periodo=p1&escuela=s1&emitir=t1%7Cs1');
   });
 
-  it('una cuenta de solo consulta ve los datos pero no la acción de iniciar', async () => {
+  it('una cuenta de solo consulta ve los datos pero no la acción de generar', async () => {
     renderPage(['certificados:consultar']);
     await screen.findByText('Docente Ficticio');
-    expect(screen.queryByRole('button', { name: /Iniciar trámite de/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ver trámite de Docente En Trámite' })).toBeInTheDocument();
-  });
-
-  it('si el servidor rechaza iniciar el trámite, lo dice y se queda en la lista', async () => {
-    const user = userEvent.setup();
-    certificates.start.mockRejectedValue(new Error('no se pudo'));
-    renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Iniciar trámite de Docente Ficticio' }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(where().startsWith('/docentes-tutores')).toBe(true);
+    expect(screen.queryByRole('button', { name: /Generar certificado de/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ver certificado de Docente En Trámite' })).toBeInTheDocument();
   });
 
   it('sin resultados con filtros lo dice; sin filtros explica que no hay docentes', async () => {

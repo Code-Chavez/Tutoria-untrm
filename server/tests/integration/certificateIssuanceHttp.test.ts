@@ -7,22 +7,23 @@ import { TEST_PERIOD_CREATED_AT } from '../helpers/currentPeriod';
 import { DEMO_PASSWORD, removeOwnUserTraces } from '../helpers/ownUsers';
 
 /**
- * Generación del PDF de demostración y su descarga (corte 4) por HTTP real y base real de pruebas: resolución de decanato, número
- * transaccional, huella, descarga auditada (también los intentos rechazados), alcance por escuela, integridad del archivo y
- * concurrencia. Datos PROPIOS (periodo, facultades, escuelas, roles, cuentas, designaciones, trámites y archivos) que crea y borra; la
- * cuenta administradora sembrada solo inicia sesión. Se omite sin base de datos, salvo REQUIRE_DB_TESTS=1.
+ * Emisión del certificado en un paso, descarga y anulación por HTTP real y base real de pruebas: requisitos (tutoría llevada, logos y
+ * firma), número correlativo, huella, alcance por escuela, integridad del archivo y concurrencia. Datos PROPIOS (periodo, facultades,
+ * escuelas, roles, cuentas, designaciones, sesiones, imágenes, certificados y archivos) que crea y borra. Se omite sin base de datos,
+ * salvo REQUIRE_DB_TESTS=1.
  */
 const REQUIRE_DB = process.env.REQUIRE_DB_TESTS === '1';
 jest.setTimeout(240_000);
 
 const stamp = String(Date.now());
 const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
-const NUMBER_FORMAT = /^DEMO-\d{3,}-\d{4}\/UNTRM\/[A-Z0-9]+-[A-Z0-9]+$/;
+const NUMBER_FORMAT = /^\d{3,}-\d{4}\/UNTRM\/[A-Z0-9]+-EP[A-Z0-9]+$/;
+const IMAGE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2kAAAAASUVORK5CYII=', 'base64');
 
 type Who = 'admin' | 'issuer' | 'downloader' | 'viewer' | 'otherSchool';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-describe('certificado de demostración: generación y descarga (corte 4)', () => {
+describe('certificado de tutoría: emisión, descarga y anulación', () => {
   let server: http.Server | undefined;
   let baseUrl = '';
   let dbUp = false;
@@ -39,6 +40,7 @@ describe('certificado de demostración: generación y descarga (corte 4)', () =>
   const schoolIds: string[] = [];
   const facultyIds: string[] = [];
   const assignmentIds: string[] = [];
+  const sessionIds: string[] = [];
   const certificateIds: string[] = [];
   const accountIds = {} as Record<Who, string>;
 
@@ -69,7 +71,7 @@ describe('certificado de demostración: generación y descarga (corte 4)', () =>
     await prisma.userAccessPolicy.create({ data: { userId: user.id, roleId, kind: 'SCHOOLS', schoolIds: schoolsScope } });
   }
 
-  async function makeTutor(label: string): Promise<string> {
+  async function makeTutor(label: string, { sessions = 1 } = {}): Promise<string> {
     const hash = (await prisma.user.findFirstOrThrow({ where: { email: 'elena.ramirez@untrm.edu.pe' } })).passwordHash;
     const user = await prisma.user.create({
       data: { email: `emi-doc-${label}-${stamp}@untrm.edu.pe`, passwordHash: hash, firstName: 'Docente', lastName: `Ficticio ${label}`, roleId: tutorRoleId, schoolId: schoolA.id },
@@ -78,27 +80,29 @@ describe('certificado de demostración: generación y descarga (corte 4)', () =>
     cycle += 1;
     const assignment = await prisma.cycleTutorAssignment.create({ data: { periodId, schoolId: schoolA.id, cycle, tutorId: user.id, assignedById: adminId, acceptanceStatus: 'ACEPTADA', respondedAt: new Date() } });
     assignmentIds.push(assignment.id);
+    for (let i = 0; i < sessions; i += 1) {
+      const session = await prisma.session.create({
+        data: { tutorId: user.id, topic: 'Tutoría de prueba', scheduledAt: new Date(`2026-03-0${i + 1}T15:00:00.000Z`), durationMinutes: 45, endsAt: new Date(`2026-03-0${i + 1}T15:45:00.000Z`) },
+      });
+      sessionIds.push(session.id);
+    }
     return user.id;
   }
 
-  const act = (who: Who, id: string, action: string, body?: unknown) => call('POST', `/certificates/${id}/${action}`, who, body ?? {});
-  const state = async (id: string) => (await json(await call('GET', `/certificates/${id}`, 'admin'))).certificate;
-  const generate = (who: Who, id: string) => act(who, id, 'generate');
+  const issue = (who: Who | null, tutorId: string, over: Record<string, unknown> = {}) => call('POST', '/certificates', who, { tutorId, periodId, schoolId: schoolA.id, ...over });
+  const issued = async (who: Who, tutorId: string, over: Record<string, unknown> = {}) => {
+    const res = await issue(who, tutorId, over);
+    expect(res.status).toBe(201);
+    const certificate = (await json(res)).certificate;
+    certificateIds.push(certificate.id);
+    return certificate;
+  };
 
-  /** Un trámite APROBADO de un docente propio, listo para generar. */
-  async function approved(label: string): Promise<string> {
-    const created = await call('POST', '/certificates', 'issuer', { tutorId: await makeTutor(label), periodId, schoolId: schoolA.id });
-    expect(created.status).toBe(201);
-    const c = (await json(created)).certificate;
-    certificateIds.push(c.id);
-    expect((await act('issuer', c.id, 'submit')).status).toBe(200);
-    for (const e of c.evidences) expect((await call('PUT', `/certificates/${c.id}/evidences/${e.id}`, 'issuer', { result: 'CONFORME' })).status).toBe(200);
-    expect((await act('issuer', c.id, 'approve')).status).toBe(200);
-    return c.id;
-  }
-
-  const saveResolution = (who: Who, over: Record<string, unknown> = {}) =>
-    call('PUT', '/committee-resolutions', who, { periodId, schoolId: schoolA.id, number: `030-2026-${stamp}-DEMO`, issuedOn: '2026-03-01', ...over });
+  const upload = (who: Who, kind: string, file: Buffer = IMAGE, school = schoolA.id) => {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(file)]), 'archivo.png');
+    return fetch(`${baseUrl}/api/certificates/visual-settings/${school}/${kind}`, { method: 'PUT', headers: { Authorization: `Bearer ${tokens[who]}` }, body: form });
+  };
 
   const storedFile = async (id: string) => {
     const row = await prisma.certificate.findUniqueOrThrow({ where: { id }, select: { unsignedStorageKey: true, unsignedSha256: true } });
@@ -127,10 +131,10 @@ describe('certificado de demostración: generación y descarga (corte 4)', () =>
     adminId = (await prisma.user.findFirstOrThrow({ where: { email: '7183255722@untrm.edu.pe' } })).id;
     tutorRoleId = (await prisma.role.findFirstOrThrow({ where: { name: 'Docente Tutor' } })).id;
 
-    await account('issuer', await roleWith('emisor', ['certificados:registrar', 'certificados:aprobar', 'certificados:emitir', 'certificados:descargar', 'certificados:consultar']), [schoolA.id]);
+    await account('issuer', await roleWith('emisor', ['certificados:emitir', 'certificados:descargar', 'certificados:consultar']), [schoolA.id]);
     await account('downloader', await roleWith('descarga', ['certificados:descargar', 'certificados:consultar']), [schoolA.id]);
     await account('viewer', await roleWith('consulta', ['certificados:consultar']), [schoolA.id]);
-    await account('otherSchool', await roleWith('otra-escuela', ['certificados:registrar', 'certificados:aprobar', 'certificados:emitir', 'certificados:descargar', 'certificados:administrar', 'certificados:consultar']), [schoolB.id]);
+    await account('otherSchool', await roleWith('otra-escuela', ['certificados:emitir', 'certificados:descargar', 'certificados:administrar', 'certificados:consultar']), [schoolB.id]);
 
     const { default: app } = await import('../../src/app');
     const listening = app.listen(0);
@@ -152,10 +156,11 @@ describe('certificado de demostración: generación y descarga (corte 4)', () =>
       for (const f of files) await storage.delete(f.unsignedStorageKey as string);
       await prisma.certificateEvidence.deleteMany({ where: { certificateId: { in: certificateIds } } });
       await prisma.certificate.deleteMany({ where: { id: { in: certificateIds } } });
-      // El contador `DEMO` no tiene columna `id`: el registro de origen de las pruebas no lo ve, así que se borra aquí (en la base de
-      // pruebas ningún otro trámite lleva un número DEMO-, y dejarlo haría que la siguiente corrida viera un valor cambiado).
-      await prisma.certificateSequence.deleteMany({ where: { scope: 'DEMO' } });
-      await prisma.committeeResolution.deleteMany({ where: { periodId } });
+      // El contador no tiene columna `id`: el registro de origen de las pruebas no lo ve, así que se borra aquí.
+      await prisma.certificateSequence.deleteMany({ where: { scope: { contains: '-EP' } } });
+      await prisma.certificateVisualAsset.deleteMany({ where: { OR: [{ key: 'universityLogo' }, ...facultyIds.map((id) => ({ key: { contains: id } })), ...schoolIds.map((id) => ({ key: { contains: id } }))] } });
+      await prisma.certificateSchoolSettings.deleteMany({ where: { schoolId: { in: schoolIds } } });
+      await prisma.session.deleteMany({ where: { id: { in: sessionIds } } });
       await prisma.cycleTutorAssignment.deleteMany({ where: { id: { in: assignmentIds } } });
       await prisma.userAccessPolicy.deleteMany({ where: { userId: { in: userIds } } });
       await removeOwnUserTraces(prisma, userIds, certificateIds);
@@ -174,196 +179,114 @@ describe('certificado de demostración: generación y descarga (corte 4)', () =>
     await fn();
   };
 
-  describe('resolución de decanato', () => {
-    it('solo la administra quien tiene `certificados:administrar`, dentro de su escuela', guard(async () => {
-      expect((await call('PUT', '/committee-resolutions', null, {})).status).toBe(401);
-      expect((await saveResolution('issuer')).status).toBe(403);
-      expect((await saveResolution('viewer')).status).toBe(403);
-      expect((await saveResolution('otherSchool')).status).toBe(404); // la escuela A está fuera de su alcance
-      const saved = await saveResolution('admin');
-      expect(saved.status).toBe(200);
-      const first = (await json(saved)).resolution;
-      expect(first).toMatchObject({ periodId, schoolId: schoolA.id, number: `030-2026-${stamp}-DEMO` });
-      expect(first.issuedOn).toMatch(/^2026-03-01/);
-      expect((await prisma.auditLog.findMany({ where: { entityId: first.id, action: 'COMMITTEE_RESOLUTION_SAVED' } })).length).toBe(1);
+  describe('requisitos', () => {
+    let tutor = '';
+    beforeAll(async () => {
+      if (dbUp) tutor = await makeTutor('requisitos');
+    });
+
+    it('exige sesión y `certificados:emitir`, dentro de la escuela propia', guard(async () => {
+      expect((await issue(null, tutor)).status).toBe(401);
+      expect((await issue('viewer', tutor)).status).toBe(403);
+      expect((await issue('downloader', tutor)).status).toBe(403);
+      expect((await issue('otherSchool', tutor)).status).toBe(404);
     }));
 
-    it('guardar de nuevo reemplaza la resolución (una por escuela y periodo)', guard(async () => {
-      const again = await saveResolution('admin', { number: `040-2026-${stamp}-DEMO`, issuedOn: '2026-04-02' });
-      expect(again.status).toBe(200);
-      expect(await prisma.committeeResolution.count({ where: { periodId, schoolId: schoolA.id } })).toBe(1);
-      expect((await json(again)).resolution.number).toBe(`040-2026-${stamp}-DEMO`);
-      await saveResolution('admin'); // se deja la original para las demás pruebas
-    }));
-
-    it('rechaza número corto, fecha mal formada o futura, y periodo o escuela inexistentes', guard(async () => {
-      expect((await saveResolution('admin', { number: 'ab' })).status).toBe(400);
-      expect((await saveResolution('admin', { issuedOn: '01/03/2026' })).status).toBe(400);
-      expect((await saveResolution('admin', { issuedOn: '2099-01-01' })).status).toBe(400);
-      expect((await saveResolution('admin', { periodId: UNKNOWN_ID })).status).toBe(400);
-      expect((await saveResolution('admin', { schoolId: UNKNOWN_ID })).status).toBe(404);
-      expect((await saveResolution('admin', { periodId: 'no-uuid' })).status).toBe(400);
-    }));
-
-    it('la lista se limita al alcance de quien consulta', guard(async () => {
-      await call('PUT', '/committee-resolutions', 'otherSchool', { periodId, schoolId: schoolB.id, number: `B-2026-${stamp}`, issuedOn: '2026-03-02' });
-      const own = (await json(await call('GET', `/committee-resolutions?periodId=${periodId}`, 'viewer'))).resolutions as { schoolId: string }[];
-      expect(own.map((r) => r.schoolId)).toEqual([schoolA.id]);
-      const other = (await json(await call('GET', `/committee-resolutions?periodId=${periodId}`, 'otherSchool'))).resolutions as { schoolId: string }[];
-      expect(other.map((r) => r.schoolId)).toEqual([schoolB.id]);
-      // Pedir la escuela ajena por filtro no la abre.
-      expect((await json(await call('GET', `/committee-resolutions?schoolId=${schoolB.id}`, 'viewer'))).resolutions).toEqual([]);
-      expect((await call('GET', '/committee-resolutions', null)).status).toBe(401);
-    }));
-  });
-
-  describe('generar', () => {
-    it('antes de aprobar, sin permiso, desde otra escuela o con un identificador inválido no se genera', guard(async () => {
-      const created = await call('POST', '/certificates', 'issuer', { tutorId: await makeTutor('previo'), periodId, schoolId: schoolA.id });
-      const c = (await json(created)).certificate;
-      certificateIds.push(c.id);
-      expect((await generate('issuer', c.id)).status).toBe(409); // INICIADO
-      expect((await generate('viewer', c.id)).status).toBe(403);
-      expect((await generate('downloader', c.id)).status).toBe(403);
-      expect((await generate('otherSchool', c.id)).status).toBe(404);
-      expect((await generate('issuer', UNKNOWN_ID)).status).toBe(404);
-      expect((await generate('issuer', 'no-uuid')).status).toBe(404);
-      expect((await state(c.id)).status).toBe('INICIADO');
-    }));
-
-    it('sin resolución de decanato registrada responde 409 con un mensaje claro y no consume número', guard(async () => {
-      const id = await approved('sin-resolucion');
-      await prisma.committeeResolution.deleteMany({ where: { periodId, schoolId: schoolA.id } });
-      const before = await prisma.certificateSequence.findUnique({ where: { scope_year: { scope: 'DEMO', year: new Date().getUTCFullYear() } } });
-      const res = await generate('issuer', id);
+    it('no emite sin los logos ni la firma de quien emite, y dice cuáles faltan', guard(async () => {
+      const res = await issue('issuer', tutor);
       expect(res.status).toBe(409);
-      expect((await json(res)).error).toMatch(/resolución de decanato/);
-      const after = await prisma.certificateSequence.findUnique({ where: { scope_year: { scope: 'DEMO', year: new Date().getUTCFullYear() } } });
-      expect(after?.last ?? 0).toBe(before?.last ?? 0);
-      expect((await state(id)).status).toBe('APROBADO');
-      expect((await saveResolution('admin')).status).toBe(200);
+      expect((await json(res)).error).toMatch(/logo de la universidad.*logo de la facultad.*tu firma/);
+      expect((await upload('admin', 'universityLogo')).status).toBe(204);
+      expect((await upload('admin', 'facultyLogo')).status).toBe(204);
+      expect((await upload('issuer', 'universityLogo')).status).toBe(403);
+      expect((await json(await issue('issuer', tutor))).error).toMatch(/tu firma/);
+      expect((await upload('issuer', 'signature')).status).toBe(204);
+      expect(await prisma.certificate.count({ where: { tutorId: tutor } })).toBe(0);
     }));
 
-    it('genera el PDF sin firma: número DEMO-, huella, instantánea, plantilla de demostración, archivo y bitácora', guard(async () => {
-      const id = await approved('genera');
-      const res = await generate('issuer', id);
-      expect(res.status).toBe(200);
-      const c = (await json(res)).certificate;
-      expect(c).toMatchObject({ status: 'GENERADO_SIN_FIRMA', isDemo: true, hasUnsignedPdf: true });
-      expect(c.number).toMatch(NUMBER_FORMAT);
-      expect(c.pdfSha256).toMatch(/^[0-9a-f]{64}$/);
-
-      const row = await prisma.certificate.findUniqueOrThrow({ where: { id }, include: { template: true } });
-      expect(row.number).toBe(c.number);
-      expect(row.template).toMatchObject({ name: 'Demostración', isDemo: true });
-      expect(row.snapshot).toMatchObject({ number: c.number, schoolName: schoolA.name, periodName: `Prueba emisión ${stamp}`, resolutionNumber: `030-2026-${stamp}-DEMO`, departmentIsPlaceholder: true, demo: true });
-
-      const file = await storedFile(id);
-      const bytes = await fs.readFile(file.path);
-      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-      expect(createHash('sha256').update(bytes).digest('hex')).toBe(c.pdfSha256);
-      expect((await prisma.auditLog.findMany({ where: { entityId: id, action: 'CERTIFICATE_GENERATED' } })).length).toBe(1);
-
-      // Generado: no se vuelve a generar ni a aprobar; solo anular. La firma y la entrega siguen sin acción.
-      expect((await generate('issuer', id)).status).toBe(409);
-      expect((await act('issuer', id, 'approve')).status).toBe(409);
-      expect((await act('issuer', id, 'submit')).status).toBe(409);
+    it('no emite a un docente que no llevó ninguna sesión', guard(async () => {
+      const res = await issue('issuer', await makeTutor('sin-sesiones', { sessions: 0 }));
+      expect(res.status).toBe(409);
+      expect((await json(res)).error).toMatch(/sesión de tutoría realizada/);
     }));
 
-    it('los números de distintos trámites no se repiten y siguen la secuencia', guard(async () => {
-      const a = await approved('num-a');
-      const b = await approved('num-b');
-      const numberOf = async (id: string) => (await json(await generate('issuer', id))).certificate.number as string;
-      const first = await numberOf(a);
-      const second = await numberOf(b);
-      const seq = (n: string) => Number(/^DEMO-(\d+)-/.exec(n)![1]);
-      expect(first).not.toBe(second);
-      expect(seq(second)).toBeGreaterThan(seq(first));
-    }));
-
-    it('un trámite anulado después de generarse conserva su número y no lo reutiliza otro', guard(async () => {
-      const id = await approved('anulado-generado');
-      const number = (await json(await generate('issuer', id))).certificate.number as string;
-      expect((await call('POST', `/certificates/${id}/void`, 'admin', { reason: 'Anulación ficticia de prueba' })).status).toBe(200);
-      const voided = await state(id);
-      expect(voided).toMatchObject({ status: 'ANULADO', number });
-      const other = await approved('tras-anulado');
-      const next = (await json(await generate('issuer', other))).certificate.number as string;
-      expect(next).not.toBe(number);
+    it('el diseño de fondo admite un PDF válido y rechaza uno dañado', guard(async () => {
+      expect((await upload('admin', 'design', Buffer.from('%PDF-1.4 roto'))).status).toBe(400);
+      expect((await upload('admin', 'design', IMAGE)).status).toBe(204);
+      expect((await call('DELETE', `/certificates/visual-settings/${schoolA.id}/design`, 'admin')).status).toBe(204);
     }));
   });
 
-  describe('concurrencia', () => {
-    it('varias generaciones simultáneas del mismo trámite dejan un solo PDF y un solo número', guard(async () => {
-      const id = await approved('carrera-misma');
-      const results = await Promise.all(Array.from({ length: 5 }, () => generate('issuer', id)));
-      expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409, 409, 409]);
-      const c = await state(id);
-      expect(c.status).toBe('GENERADO_SIN_FIRMA');
-      expect(c.number).toMatch(NUMBER_FORMAT);
-      expect(await prisma.auditLog.count({ where: { entityId: id, action: 'CERTIFICATE_GENERATED' } })).toBe(1);
+  describe('emisión', () => {
+    it('emite en un paso: número correlativo, grado guardado, huella y bitácora', guard(async () => {
+      const first = await issued('issuer', await makeTutor('uno'), { tutorDegree: ' Mg. ' });
+      const second = await issued('issuer', await makeTutor('dos'));
+      expect(first).toMatchObject({ status: 'EMITIDO', hasPdf: true });
+      expect(first.number).toMatch(NUMBER_FORMAT);
+      expect(Number(second.number.split('-')[0])).toBe(Number(first.number.split('-')[0]) + 1);
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: first.tutorId } })).academicDegree).toBe('Mg.');
+      const row = await prisma.certificate.findUniqueOrThrow({ where: { id: first.id } });
+      expect(row.isDemo).toBe(false);
+      expect(row.snapshot).toMatchObject({ tutorDegree: 'Mg.', sessionsHeld: 1, signatoryName: 'Cuenta Emisión issuer' });
+      expect(await prisma.auditLog.count({ where: { entityId: first.id, action: 'CERTIFICATE_GENERATED' } })).toBe(1);
+
+      const download = await call('GET', `/certificates/${first.id}/pdf`, 'downloader');
+      expect(download.status).toBe(200);
+      const bytes = Buffer.from(await download.arrayBuffer());
+      expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(first.pdfSha256);
     }));
 
-    it('generaciones simultáneas de trámites distintos reciben números distintos', guard(async () => {
-      const ids = [await approved('carrera-1'), await approved('carrera-2'), await approved('carrera-3'), await approved('carrera-4')];
-      const results = await Promise.all(ids.map((id) => generate('issuer', id)));
-      expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200]);
-      const numbers = (await Promise.all(results.map(async (r) => (await json(r)).certificate.number))) as string[];
-      expect(new Set(numbers).size).toBe(4);
+    it('dos emisiones simultáneas del mismo docente dejan un solo certificado', guard(async () => {
+      const tutor = await makeTutor('simultaneo');
+      const results = await Promise.all([issue('issuer', tutor), issue('issuer', tutor)]);
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      const rows = await prisma.certificate.findMany({ where: { tutorId: tutor } });
+      expect(rows).toHaveLength(1);
+      certificateIds.push(rows[0]!.id);
+    }));
+
+    it('un trámite de demostración anterior no se muestra ni impide emitir', guard(async () => {
+      const tutor = await makeTutor('antes');
+      const demo = await prisma.certificate.create({ data: { periodId, schoolId: schoolA.id, tutorId: tutor, createdById: adminId, status: 'APROBADO', isDemo: true } });
+      certificateIds.push(demo.id);
+      expect((await call('GET', `/certificates/${demo.id}`, 'admin')).status).toBe(404);
+      await issued('issuer', tutor);
     }));
   });
 
-  describe('descargar', () => {
-    let id = '';
-    let sha = '';
-
-    it('antes de generar responde 409; sin sesión 401; sin permiso 403; desde otra escuela 404', guard(async () => {
-      id = await approved('descarga');
-      expect((await call('GET', `/certificates/${id}/pdf`, 'issuer')).status).toBe(409);
-      expect((await call('GET', `/certificates/${id}/pdf`, null)).status).toBe(401);
-      sha = (await json(await generate('issuer', id))).certificate.pdfSha256;
-      expect((await call('GET', `/certificates/${id}/pdf`, 'viewer')).status).toBe(403);
-      expect((await call('GET', `/certificates/${id}/pdf`, 'otherSchool')).status).toBe(404);
+  describe('descarga y anulación', () => {
+    it('no entrega un archivo alterado ni a otra escuela', guard(async () => {
+      const certificate = await issued('issuer', await makeTutor('integridad'));
+      expect((await call('GET', `/certificates/${certificate.id}/pdf`, 'otherSchool')).status).toBe(404);
+      expect((await call('GET', `/certificates/${certificate.id}/pdf`, 'viewer')).status).toBe(403);
       expect((await call('GET', `/certificates/${UNKNOWN_ID}/pdf`, 'issuer')).status).toBe(404);
-      expect((await call('GET', '/certificates/no-uuid/pdf', 'issuer')).status).toBe(404);
+      const file = await storedFile(certificate.id);
+      await fs.appendFile(file.path, 'x');
+      expect((await call('GET', `/certificates/${certificate.id}/pdf`, 'issuer')).status).toBe(500);
     }));
 
-    it('entrega el PDF con sesión, con cabeceras seguras, y los bytes coinciden con la huella', guard(async () => {
-      const res = await call('GET', `/certificates/${id}/pdf`, 'downloader');
+    it('anular exige permiso y motivo, y permite emitir otro con número nuevo', guard(async () => {
+      const tutor = await makeTutor('anula');
+      const certificate = await issued('issuer', tutor);
+      const voidIt = (who: Who, reason?: string) => call('POST', `/certificates/${certificate.id}/void`, who, { reason });
+      expect((await voidIt('issuer', 'Motivo suficientemente largo')).status).toBe(403);
+      expect((await voidIt('admin', 'corto')).status).toBe(400);
+      expect((await voidIt('admin', 'El nombre salió mal escrito')).status).toBe(200);
+      expect((await voidIt('admin', 'El nombre salió mal escrito')).status).toBe(409);
+      const again = await issued('issuer', tutor);
+      expect(again.number).not.toBe(certificate.number);
+    }));
+  });
+
+  describe('docentes por certificar', () => {
+    it('lista a quien aceptó y no tiene certificado, con sus sesiones y grado', guard(async () => {
+      const pending = await makeTutor('pendiente', { sessions: 2 });
+      const res = await call('GET', `/certificates/candidates?periodId=${periodId}`, 'issuer');
       expect(res.status).toBe(200);
-      expect(res.headers.get('content-type')).toBe('application/pdf');
-      expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="certificado-DEMO-\d+-\d{4}-UNTRM-[A-Z0-9-]+\.pdf"$/);
-      expect(res.headers.get('cache-control')).toBe('no-store');
-      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-      const bytes = Buffer.from(await res.arrayBuffer());
-      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-      expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha);
-    }));
-
-    it('cada descarga queda en la bitácora, también el intento rechazado, sin guardar el contenido', guard(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 400)); // la bitácora de acceso se escribe al terminar la respuesta
-      const rows = await prisma.auditLog.findMany({ where: { entity: 'Certificate', entityId: id, action: 'DOWNLOAD' }, orderBy: { createdAt: 'asc' } });
-      const byUser = (userId: string) => rows.filter((r) => r.userId === userId);
-      expect(byUser(accountIds.downloader).map((r) => r.details)).toEqual(['Descarga concedida']);
-      expect(byUser(accountIds.viewer).length).toBe(1); // el rechazado por permiso
-      expect(byUser(accountIds.viewer)[0]!.details).toMatch(/denegada/);
-      expect(JSON.stringify(rows)).not.toContain('%PDF');
-    }));
-
-    it('si el archivo guardado cambió o desapareció, no se entrega (la huella no coincide)', guard(async () => {
-      const file = await storedFile(id);
-      const original = await fs.readFile(file.path);
-      try {
-        await fs.writeFile(file.path, Buffer.concat([original, Buffer.from('%contenido-agregado')]));
-        const tampered = await call('GET', `/certificates/${id}/pdf`, 'issuer');
-        expect(tampered.status).toBe(500);
-        expect((await json(tampered)).error).toMatch(/no coincide con su huella/);
-        await fs.rm(file.path);
-        expect((await call('GET', `/certificates/${id}/pdf`, 'issuer')).status).toBe(500);
-      } finally {
-        await fs.writeFile(file.path, original);
-      }
-      expect((await call('GET', `/certificates/${id}/pdf`, 'issuer')).status).toBe(200); // restaurado: vuelve a servirse
+      const candidates = (await json(res)).candidates as { tutorId: string; sessionsHeld: number }[];
+      expect(candidates.find((c) => c.tutorId === pending)).toMatchObject({ sessionsHeld: 2, academicDegree: null });
+      expect((await call('GET', `/certificates/candidates?periodId=${periodId}`, 'viewer')).status).toBe(403);
     }));
   });
 });

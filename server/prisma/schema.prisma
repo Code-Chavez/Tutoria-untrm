@@ -15,6 +15,7 @@ model User {
   passwordHash        String    @map("password_hash")
   firstName           String    @map("first_name")
   lastName            String    @map("last_name")
+  academicDegree      String?   @map("academic_degree")
   phone               String?
   photoUrl            String?   @map("photo_url")
   // Foto subida desde el sistema (clave de almacenamiento); photoUrl queda para enlaces anteriores.
@@ -1168,9 +1169,9 @@ model Certificate {
   createdById String @map("created_by_id")
   createdBy   User   @relation("CertificateCreator", fields: [createdById], references: [id])
 
-  // INICIADO, EN_REVISION, OBSERVADO, RECHAZADO, APROBADO, GENERADO_SIN_FIRMA, PENDIENTE_DE_FIRMA, FIRMADO_INCORPORADO, ENTREGADO, ANULADO.
-  status String  @default("INICIADO")
-  isDemo Boolean @default(true) @map("is_demo")
+  // EMITIDO o ANULADO. Los demás estados que admite la base son de los trámites de demostración anteriores (isDemo).
+  status String  @default("EMITIDO")
+  isDemo Boolean @default(false) @map("is_demo")
   // Se asigna al generar el PDF y no se reutiliza, ni siquiera al anular.
   number String? @unique
 

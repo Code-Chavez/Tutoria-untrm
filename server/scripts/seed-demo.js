@@ -2,14 +2,15 @@
 /**
  * Datos de DEMOSTRACIÓN para una presentación (issue #265). Todo es ficticio y se crea solo por la API pública, con las mismas reglas
  * que usa la aplicación: docentes tutores en tres escuelas de dos facultades, designaciones en todos los estados de aceptación,
- * trámites de certificación en todos los estados, resolución de decanato por escuela e imágenes del certificado (logos, marca de agua y firma
- * visual de la cuenta que emite). Se puede ejecutar varias veces: lo que ya existe no se duplica.
+ * certificados emitidos, uno anulado y docentes listos para certificar (con una sesión realizada), e imágenes del certificado (logos, sello
+ * de fondo y firma de la cuenta que emite). Se puede ejecutar varias veces: lo que ya existe no se duplica.
  *
  *   DEMO_ADMIN_EMAIL=… DEMO_ADMIN_PASSWORD=… node scripts/seed-demo.js
  *
  * Variables: DEMO_REFRESH_IMAGES=1 (vuelve a subir las imágenes), API_URL (http://localhost:3000/api), MAILPIT_URL (http://localhost:8025; el correo de aceptación del docente llega allí y de él se
  * toma el enlace de un solo uso), DEMO_ADMIN_EMAIL y DEMO_ADMIN_PASSWORD (la cuenta del Administrador DBU).
  */
+const { randomBytes } = require('node:crypto');
 const { deflateSync } = require('node:zlib');
 
 const API = (process.env.API_URL || 'http://localhost:3000/api').replace(/\/+$/, '');
@@ -206,19 +207,20 @@ const AVAILABILITY = [
 ];
 
 /**
- * Cada fila: [nombres, apellidos, ciclo (null = sin designación), designación, trámite].
- * Designación: ACEPTADA | PENDIENTE | RECHAZADA (designar a un docente ya le envía la solicitud de aceptación, por eso no hay «sin solicitar»). Trámite: null | INICIADO | EN_REVISION | OBSERVADO | RECHAZADO | APROBADO | GENERADO.
+ * Cada fila: [nombres, apellidos, ciclo (null = sin designación), designación, certificado].
+ * Designación: ACEPTADA | PENDIENTE | RECHAZADA (designar a un docente ya le envía la solicitud de aceptación, por eso no hay «sin solicitar»).
+ * Certificado: null (sin sesiones) | LISTO (con una sesión realizada, por generar) | EMITIDO | ANULADO.
+ * Los tres últimos activan la cuenta del docente: con el límite de fábrica (10 activaciones cada 15 minutos) no deben pasar de 10.
  */
 const SCHOOLS = [
   {
     match: /Sistemas/,
     authority: ['Mg. Ricardo Alvarado Núñez', 'Director de la Escuela Profesional de Ingeniería de Sistemas'],
-    resolution: '012-2026-D-FISME',
     tutors: [
-      ['Mario', 'Quispe Llamocca', 1, 'ACEPTADA', 'GENERADO'],
-      ['Carmen', 'Rojas Tafur', 2, 'ACEPTADA', 'APROBADO'],
-      ['Luis', 'Villanueva Culqui', 3, 'ACEPTADA', 'EN_REVISION'],
-      ['Patricia', 'Chávez Mego', 4, 'ACEPTADA', 'OBSERVADO'],
+      ['Mario', 'Quispe Llamocca', 1, 'ACEPTADA', 'EMITIDO'],
+      ['Carmen', 'Rojas Tafur', 2, 'ACEPTADA', 'LISTO'],
+      ['Luis', 'Villanueva Culqui', 3, 'ACEPTADA', null],
+      ['Patricia', 'Chávez Mego', 4, 'ACEPTADA', null],
       ['Jorge', 'Zavaleta Huamán', 5, 'ACEPTADA', null],
       ['Rosa', 'Tuesta Pinedo', 6, 'PENDIENTE', null],
       ['Ernesto', 'Bustamante Vela', 7, 'RECHAZADA', null],
@@ -229,9 +231,8 @@ const SCHOOLS = [
   {
     match: /Mecánica/,
     authority: ['Dr. Hernán Cabrera Tuesta', 'Director de la Escuela Profesional de Ingeniería Mecánica Eléctrica'],
-    resolution: '013-2026-D-FISME',
     tutors: [
-      ['Walter', 'Díaz Ocampo', 1, 'ACEPTADA', 'RECHAZADO'],
+      ['Walter', 'Díaz Ocampo', 1, 'ACEPTADA', 'ANULADO'],
       ['Elsa', 'Mori Paredes', 2, 'ACEPTADA', null],
       ['Raúl', 'Santillán Gómez', 3, 'PENDIENTE', null],
       ['Marlene', 'Cubas Rimarachín', 4, 'PENDIENTE', null],
@@ -241,11 +242,10 @@ const SCHOOLS = [
   {
     match: /Mecatrónica/,
     authority: ['Mg. Lucía Torrejón Vela', 'Directora de la Escuela Profesional de Ingeniería Mecatrónica'],
-    resolution: '014-2026-D-FISME',
     tutors: [
-      ['Alberto', 'Mendoza Quiroz', 1, 'ACEPTADA', 'GENERADO'],
-      ['Yolanda', 'Chuquizuta Pérez', 2, 'ACEPTADA', 'EN_REVISION'],
-      ['Percy', 'Vargas Ramos', 3, 'ACEPTADA', null],
+      ['Alberto', 'Mendoza Quiroz', 1, 'ACEPTADA', 'EMITIDO'],
+      ['Yolanda', 'Chuquizuta Pérez', 2, 'ACEPTADA', null],
+      ['Percy', 'Vargas Ramos', 3, 'ACEPTADA', 'LISTO'],
       ['Milagros', 'Tello Barboza', 4, 'PENDIENTE', null],
       ['Domingo', 'Cabrera Soplín', null, null, null],
     ],
@@ -253,10 +253,9 @@ const SCHOOLS = [
   {
     match: /Ciberseguridad/,
     authority: ['Dr. Iván Collantes Pinedo', 'Director de la Escuela Profesional de Ingeniería en Ciberseguridad'],
-    resolution: '015-2026-D-FISME',
     tutors: [
-      ['Sandra', 'Gonzales Rojas', 1, 'ACEPTADA', 'APROBADO'],
-      ['Julio', 'Fernández Cruz', 2, 'ACEPTADA', 'GENERADO'],
+      ['Sandra', 'Gonzales Rojas', 1, 'ACEPTADA', null],
+      ['Julio', 'Fernández Cruz', 2, 'ACEPTADA', 'EMITIDO'],
       ['Karina', 'Huamán Lozano', 3, 'PENDIENTE', null],
       ['Edwin', 'Tafur Mendoza', null, null, null],
     ],
@@ -266,21 +265,38 @@ const SCHOOLS = [
     authority: ['Mg. Patricia Zumaeta Chávez', 'Directora de la Escuela Profesional de Administración de Empresas'],
     // Se dicta en la sede central y en la filial (una sola carrera).
     campuses: [/Central/, /Filial/],
-    resolution: '007-2026-D-FCEA',
     tutors: [
-      ['Gladys', 'Herrera Sánchez', 1, 'ACEPTADA', 'GENERADO'],
-      ['Víctor', 'Núñez Alegría', 2, 'ACEPTADA', 'INICIADO'],
+      ['Gladys', 'Herrera Sánchez', 1, 'ACEPTADA', 'EMITIDO'],
+      ['Víctor', 'Núñez Alegría', 2, 'ACEPTADA', null],
       ['Doris', 'Pérez Vásquez', 3, 'PENDIENTE', null],
       ['Hugo', 'Terrones Bardales', 4, 'PENDIENTE', null],
       ['Nelly', 'Zumaeta Fernández', null, null, null],
       // Docentes que la imparten en la Filial Bagua Grande (sexto elemento: sede donde se emite el certificado).
-      ['Rocío', 'Vigo Pizarro', 5, 'ACEPTADA', 'GENERADO', /Filial/],
-      ['César', 'Llanos Medina', 6, 'ACEPTADA', 'INICIADO', /Filial/],
+      ['Rocío', 'Vigo Pizarro', 5, 'ACEPTADA', 'EMITIDO', /Filial/],
+      ['César', 'Llanos Medina', 6, 'ACEPTADA', null, /Filial/],
       ['Teresa', 'Burga Salazar', 7, 'PENDIENTE', null],
       ['Óscar', 'Mego Díaz', null, null, null],
     ],
   },
 ];
+
+/** Una sesión ya realizada dentro del periodo, registrada por el propio docente con un tutorado ficticio: es lo que pide el certificado. */
+async function heldSession({ teacher, password, school, cycle, period }) {
+  const code = String(randomBytes(4).readUInt32BE(0) % 100000000).padStart(8, '9');
+  const created = must(await call('POST', '/students', { studentCode: code, firstName: 'Estudiante', lastName: `Demostración ${code}`, cycle, schoolId: school.id }), [201], 'tutorado ficticio');
+  // Si el ciclo ya tiene a este docente, el tutorado nace asignado y la asignación responde 409.
+  must(await call('POST', '/students/assign', { tutorId: teacher.id, studentIds: [created.student.id] }), [200, 409], 'asignar tutorado');
+  const login = must(await call('POST', '/auth/login', { email: teacher.email, password }, { auth: false }), [200], 'sesión del docente');
+  const adminToken = token;
+  token = login.data?.accessToken ?? login.accessToken;
+  try {
+    const lastDay = new Date(period.endDate).getTime() + 12 * 3_600_000;
+    const scheduledAt = new Date(Math.min(Date.now() - 26 * 3_600_000, lastDay)).toISOString();
+    must(await call('POST', '/sessions', { studentIds: [created.student.id], topic: 'Acompañamiento académico', scheduledAt, modality: 'PRESENCIAL', location: 'Sala de tutoría' }), [201], 'sesión de tutoría');
+  } finally {
+    token = adminToken;
+  }
+}
 
 const slug = (value) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '');
 const emailOf = (first, last) => `${slug(first)}.${slug(last.split(' ')[0])}.demo@${DOMAIN}`;
@@ -302,7 +318,7 @@ async function main() {
   const period = must(await call('GET', '/periods/current'), [200], 'periodo vigente').period;
   const existingUsers = new Map(list((await call('GET', '/users')).body, 'users').map((u) => [String(u.email).toLowerCase(), u]));
 
-  // Imágenes del certificado: logo de la universidad, logo y marca de agua por facultad y la firma visual de quien emite (por escuela).
+  // Imágenes del certificado: logo de la universidad, logo y sello de fondo por facultad y la firma de quien emite (por escuela).
   console.log('Imágenes del certificado');
   const facultyColor = new Map();
   const palette = [[20, 48, 110], [120, 40, 40], [30, 100, 70]];
@@ -328,7 +344,7 @@ async function main() {
     if (!configured.has('facultyLogo')) await upload(found.id, 'facultyLogo', facultyLogo(code, facultyColor.get(found.facultyId)));
     if (!configured.has('watermark')) await upload(found.id, 'watermark', watermark());
     if (!configured.has('signature')) await upload(found.id, 'signature', signature());
-    log(`${found.name}: logos, marca de agua y firma listos`);
+    log(`${found.name}: logos, sello de fondo y firma listos`);
     // Autoridad que firma y departamento académico de la escuela (datos ficticios), editables desde Certificados → Diseño del certificado.
     const text = (await call('GET', `/certificates/text-settings/${found.id}`)).body;
     if (!text?.school?.signatoryName) {
@@ -346,22 +362,24 @@ async function main() {
       must(await call('PUT', `/schools/${found.id}/campuses`, { campusIds: ids }), [200], `sedes de ${found.name}`);
     }
 
-    // La resolución de decanato es una por escuela y periodo; si ya existe se respeta.
-    const resolutions = list((await call('GET', `/committee-resolutions?periodId=${period.id}&schoolId=${found.id}`)).body, 'resolutions');
-    if (resolutions.length === 0) must(await call('PUT', '/committee-resolutions', { periodId: period.id, schoolId: found.id, number: school.resolution, issuedOn: '2026-08-28' }), [200], 'resolución');
-
     const designations = list((await call('GET', `/schools/${found.id}/cycle-tutors`)).body, 'cycles').filter((c) => c.assignment).map((c) => ({ cycle: c.cycle, acceptanceStatus: c.assignment.acceptanceStatus }));
     const certificates = list((await call('GET', `/certificates?periodId=${period.id}&schoolId=${found.id}`)).body, 'certificates');
 
     let availabilityIndex = 0;
-    for (const [first, last, cycle, designation, procedure, issuedAt] of school.tutors) {
+    for (const [first, last, cycle, designation, certificate, issuedAt] of school.tutors) {
       const email = emailOf(first, last);
       let user = existingUsers.get(email);
+      let password = null;
       if (!user) {
         const created = must(await call('POST', '/users', { email, firstName: first, lastName: last, roleId: tutorRole.id, schoolId: found.id }), [201], `usuario ${email}`);
         user = created.user;
         existingUsers.set(email, user);
         log(`+ ${first} ${last}`);
+        if (certificate) {
+          // Antes de designarlo: la solicitud de aceptación reemplaza el enlace de invitación.
+          password = `Demo-${randomBytes(9).toString('base64url')}1a`;
+          must(await call('POST', '/auth/reset-password', { token: created.invitation.link.split('/').pop(), newPassword: password }, { auth: false }), [200], `activar ${email}`);
+        }
       }
       if (cycle === null) continue;
 
@@ -380,34 +398,14 @@ async function main() {
         must(await call('POST', `/tutor-acceptance/${link}`, answer, { auth: false }), [200], `respuesta del docente ${email}`);
       }
 
-      if (!procedure || certificates.some((c) => (c.tutorId ?? c.tutor?.id) === user.id)) continue;
-      const started = must(await call('POST', '/certificates', { tutorId: user.id, periodId: period.id, schoolId: found.id }), [201], `trámite de ${email}`);
-      const cert = started.certificate;
-      if (procedure === 'INICIADO') continue;
-      must(await call('POST', `/certificates/${cert.id}/submit`, {}), [200], 'enviar a revisión');
-      const evidences = cert.evidences;
-      const review = (index, result, comment) => call('PUT', `/certificates/${cert.id}/evidences/${evidences[index].id}`, { result, comment }).then((r) => must(r, [200], 'revisar evidencia'));
-      if (procedure === 'EN_REVISION') {
-        await review(0, 'CONFORME');
-        continue; // las otras evidencias quedan por revisar
-      }
-      if (procedure === 'OBSERVADO') {
-        await review(0, 'CONFORME');
-        await review(1, 'OBSERVADA', 'Falta el registro de asistencia de dos sesiones.');
-        must(await call('POST', `/certificates/${cert.id}/observe`, { note: 'Completar el registro de asistencia y volver a enviar.' }), [200], 'observar');
-        continue;
-      }
-      for (let i = 0; i < evidences.length; i += 1) await review(i, 'CONFORME');
-      if (procedure === 'RECHAZADO') {
-        must(await call('POST', `/certificates/${cert.id}/reject`, { reason: 'El docente no registró las sesiones mínimas del semestre.' }), [200], 'rechazar');
-        continue;
-      }
-      must(await call('POST', `/certificates/${cert.id}/approve`, {}), [200], 'aprobar');
-      if (procedure === 'GENERADO') {
-        const campus = issuedAt ? list(campusOverview, 'campuses').find((c) => issuedAt.test(c.name)) : null;
-        must(await call('POST', `/certificates/${cert.id}/generate`, campus ? { campusId: campus.id } : {}), [200], 'generar PDF');
-      }
-      log(`  trámite ${procedure} para ${first} ${last}`);
+      if (!certificate || certificates.some((c) => (c.tutorId ?? c.tutor?.id) === user.id)) continue;
+      // La sesión solo se registra con la cuenta recién creada (es la única cuya contraseña conoce este script).
+      if (password) await heldSession({ teacher: { id: user.id, email }, password, school: found, cycle, period });
+      if (certificate === 'LISTO' || !password) continue;
+      const campus = issuedAt ? list(campusOverview, 'campuses').find((c) => issuedAt.test(c.name)) : null;
+      const issued = must(await call('POST', '/certificates', { tutorId: user.id, periodId: period.id, schoolId: found.id, tutorDegree: 'Mg.', ...(campus && { campusId: campus.id }) }), [201], `certificado de ${email}`).certificate;
+      if (certificate === 'ANULADO') must(await call('POST', `/certificates/${issued.id}/void`, { reason: 'Se emitió con un dato por corregir.' }), [200], 'anular');
+      log(`  certificado ${certificate.toLowerCase()} para ${first} ${last}`);
     }
   }
   console.log('Listo. Abra Gestión → Periodo académico → Docentes tutores.');

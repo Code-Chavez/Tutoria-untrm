@@ -1,7 +1,7 @@
 import { CertificateForbiddenError, CertificateScopeResolver } from './CertificateQueryUseCases';
 import { SchoolRepository } from '@domain/repositories/SchoolRepository';
 
-export const certificateAssetKinds = ['universityLogo', 'facultyLogo', 'watermark', 'signature'] as const;
+export const certificateAssetKinds = ['universityLogo', 'facultyLogo', 'extraLogo', 'watermark', 'design', 'signature'] as const;
 export type CertificateAssetKind = (typeof certificateAssetKinds)[number];
 export type CertificateVisuals = Partial<Record<CertificateAssetKind, Buffer>>;
 
@@ -15,7 +15,9 @@ function assetKeys(schoolId: string, facultyId: string, actor: string): Record<C
   return {
     universityLogo: 'universityLogo',
     facultyLogo: `facultyLogo:${facultyId}`,
+    extraLogo: `extraLogo:${facultyId}`,
     watermark: `watermark:${facultyId}`,
+    design: `design:${facultyId}`,
     signature: `signature:${schoolId}:${actor}`,
   };
 }
@@ -37,7 +39,9 @@ export class CertificateVisualSettings {
       allowed: {
         universityLogo: branding,
         facultyLogo: branding,
+        extraLogo: branding,
         watermark: branding,
+        design: branding,
         signature: permissions.includes('certificados:emitir'),
       },
     };
@@ -55,6 +59,7 @@ export class CertificateVisualSettings {
     await this.store.save(keys[kind], image, actor, ip);
   }
 
+  /** Las imágenes con las que `actor` emitiría un certificado de esa escuela: la firma es siempre la suya. */
   async forDocument(actor: string, schoolId: string, facultyId: string): Promise<CertificateVisuals> {
     const keys = assetKeys(schoolId, facultyId, actor);
     const images = await this.store.read(Object.values(keys));

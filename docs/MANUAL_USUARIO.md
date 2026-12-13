@@ -7,7 +7,7 @@ Actualizado: 16 de noviembre de 2026 · Software: 1.0.0-beta.3 (candidata a 1.0.
 Este manual explica, para cada tipo de persona que usa el sistema, **qué puede hacer y cómo hacerlo**. Los ejemplos utilizan datos de demostración (personas y casos ficticios). Los nombres entre comillas o en *cursiva*
 son los que aparecen en pantalla. Si necesita instalar o mantener el sistema, vea `docs/MANUAL_TECNICO.md`.
 
-> **Estado del manual.** Describe el sistema tal como está en `1.0.0-beta.3`. Aún no tiene la aprobación del Product Owner. Los recorridos de cada rol se ensayaron con datos ficticios en Chrome; Edge, Safari y el teléfono no se verificaron. Los certificados de los docentes tutores son **de demostración** hasta que la universidad entregue el formato oficial.
+> **Estado del manual.** Describe el sistema tal como está en `1.0.0-beta.3`. Aún no tiene la aprobación del Product Owner. Los recorridos de cada rol se ensayaron con datos ficticios en Chrome; Edge, Safari y el teléfono no se verificaron.
 
 ## Contenido
 
@@ -572,30 +572,31 @@ En **Asignación por ciclo** (*Gestión → Periodo académico*; DBU y coordinac
 4. **Quitar** deja el ciclo sin tutor; los estudiantes conservan el que ya tienen (para cambiarlo, use la reasignación).
 5. **Aceptación del docente.** Al asignar un docente nuevo a un ciclo, recibe un correo con un enlace personal de un solo uso (vence en 72 horas). Allí **acepta** indicando los días, las horas y el lugar en que atenderá (cada sesión dura 45 minutos; el máximo semanal lo fija la DBU en *Parámetros*) o **rechaza** con un motivo. En la pantalla, cada ciclo muestra *Sin solicitar / Pendiente / Aceptó / Rechazó*, con su disponibilidad o el motivo. Si rechaza, la coordinación recibe un correo y asigna a otro docente. Si no llegó el correo, use **Reenviar** (genera un enlace nuevo e invalida el anterior). Si se cambia el docente del ciclo, la aceptación empieza de nuevo con el nuevo; si se vuelve a elegir al mismo, conserva su respuesta. En una excepción, el correo le pregunta al docente si puede asumir también ese ciclo.
 
-### 7.10 Certificados de los docentes tutores (demostración)
-En **Certificados** (*Gestión → Periodo académico → Certificados*; la DBU y las cuentas con el permiso de consultar certificados) se prepara la constancia de cada docente que integra la comisión de tutoría. **Es una demostración sin valor**: mientras la universidad no entregue el formato oficial, el PDF lleva una marca de agua «DEMOSTRACIÓN — SIN VALOR», un número que empieza con `DEMO-` y marcadores donde irán los logotipos y la firma de la autoridad; no se puede firmar ni entregar.
+### 7.10 Certificados de los docentes tutores
+En **Certificados** (*Gestión → Periodo académico → Certificados*; la DBU y las cuentas con permiso sobre certificados) se genera el certificado de cada docente que llevó la tutoría.
 
-**Textos del certificado.** En *Certificados → Diseño del certificado* se configuran, además de las imágenes, los textos que se imprimen: el **título** del documento (por ejemplo «CERTIFICADO» o «CONSTANCIA») y el **texto** del cuerpo, con las variables `{escuela}`, `{facultad}`, `{departamento}`, `{resolucion}` y `{periodo}` (lo que va entre `{{ }}` sale en negrita), que valen para toda la universidad y solo los cambia la administración con permiso de identidad visual; y, por escuela, el **departamento académico** y el **nombre, grado y cargo de la autoridad que firma**, que cambia quien emite los certificados de esa escuela. Un campo vacío imprime el valor predeterminado que se ve como ayuda en el propio campo. Los cambios se aplican a los certificados que se generen después; los ya generados conservan lo que imprimieron. «Restablecer el texto original» devuelve el título y el cuerpo iniciales. Cada cambio queda en la bitácora.
+**Antes del primer certificado**, abra **Diseño del certificado**, elija la escuela y guarde:
 
-1. **Elija el periodo y la escuela.** Lo que elija queda en la dirección de la página: al recargar o abrir el enlace en otra pestaña vuelve a verse lo mismo, y el botón *Atrás* cierra la ventana que abrió.
-2. **Docentes sin trámite.** Aparecen los docentes con designación aceptada en el periodo que todavía no tienen un trámite vigente. *Iniciar trámite* crea el trámite con tres evidencias: aceptación de la designación, sesiones realizadas e informe semestral.
-3. **Enviar a revisión.** Quien inicia el trámite lo envía a revisión.
-4. **Revisar cada evidencia.** Debajo de cada una verá lo que el sistema sabe (por ejemplo, cuántas sesiones constan), **solo como información**: que existan no aprueba nada. Quien revisa marca la evidencia como *Conforme*, *Observada* (con un comentario que diga qué se observa) o *Pendiente*.
-5. **Aprobar, devolver o rechazar.** *Aprobar* solo se habilita con las tres evidencias conformes, y la pantalla explica qué falta. *Devolver con observaciones* exige al menos una evidencia observada; quien inició el trámite lo corrige y lo reenvía. *Rechazar* cierra el trámite y pide un motivo de al menos 10 caracteres.
-6. **Resolución de decanato.** La administración registra, con *Resolución de decanato*, el número y la fecha de la resolución que aprueba la comisión de la escuela en el periodo (una por escuela y periodo; guardar otra la reemplaza). Sin ella no se genera el PDF.
-7. **Generar y descargar el PDF.** Con el trámite aprobado, *Generar PDF de demostración* le asigna su número y crea el archivo. *Descargar PDF* lo baja; cada descarga queda en la bitácora.
-8. **Anular.** *Anular* pide un motivo; un certificado anulado conserva su número y no se reabre.
+- **Logo de la universidad** y **logo de la facultad** (obligatorios; los carga la administración con permiso de identidad visual).
+- **Mi firma** (obligatoria): la imagen de la firma de quien genera. Cada persona carga la suya y puede cambiarla.
+- Opcionales: **otro logo**, **sello de fondo** (marca de agua tenue) o un **diseño de fondo** completo (una hoja A4 horizontal en PDF, PNG o JPG) que reemplaza las franjas y el sello.
 
-La pantalla se comprobó con axe, con el teclado (el foco entra al diálogo, `Tab` no sale de él, `Escape` cierra el de arriba y el foco vuelve al botón que lo abrió) y en pantallas de 320 y 375 píxeles de ancho; en el teléfono, *Periodo académico* muestra un selector «Tarea del periodo» en lugar del menú de la sección. Axe no sustituye la prueba con un lector de pantalla ni con un teléfono real.
+Las imágenes son PNG o JPG de hasta 1 MB; el diseño de fondo, hasta 3 MB. Se pueden reemplazar cuando haga falta; los certificados ya emitidos no cambian.
 
-Lo que escriba en los motivos y comentarios se guarda como **borrador solo en esa pestaña** (nunca en la dirección de la página): si recarga o cierra la ventana sin enviar, vuelve a aparecer con el aviso *«Recuperamos lo que habías escrito»* y puede descartarlo; al enviar con éxito se borra.
+**Textos.** En la misma sección se cambian el **título** y el **texto** del cuerpo (variables `{escuela}`, `{facultad}`, `{departamento}` y `{periodo}`; lo que va entre `{{ }}` sale en negrita), y por escuela el **departamento académico** y el **nombre, grado y cargo de quien firma**. Si no se indica quién firma, se imprime el nombre de quien genera.
+
+**Generar.** En *Docentes por certificar* aparecen los docentes con designación aceptada y lo que llevaron en el periodo. El botón *Generar certificado* se habilita cuando hay **al menos una sesión de tutoría realizada**. Puede escribir el grado académico del docente («Mg.», «Dr.») y, si la escuela se dicta en varias sedes, elegir la sede (su ciudad va en la fecha). El certificado queda emitido con su número de registro (`N.° REG. 001-2026/UNTRM/…`), sin revisiones ni aprobaciones intermedias.
+
+**Descargar y anular.** En *Certificados emitidos*, *Ver certificado* permite *Descargar PDF* (cada descarga queda en la bitácora) y *Anular*, que pide un motivo. Un certificado anulado conserva su número, no se reabre y se puede generar otro.
+
+La firma es una imagen: no equivale a una firma digital con certificado. Si la universidad la exige, se firma el PDF descargado con su herramienta de firma.
 
 ### 7.11 Docentes tutores del periodo
 En **Docentes tutores** (*Gestión → Periodo académico → Docentes tutores*; la DBU y las cuentas con el permiso de consultar certificados) se ve a los docentes del periodo en una lista: nombre, escuela, ciclos que atienden, estado de su designación y estado de su certificado. La designación distingue al docente **sin asignación** (no atiende ningún ciclo) del que tiene la aceptación **pendiente**, **sin respuesta** (el enlace venció), **aceptada** o **rechazada**; si atiende varios ciclos se ve el estado de cada uno.
 
-Puede buscar por nombre (sin distinguir tildes) y filtrar por periodo, escuela, estado de la designación y estado del trámite de certificado; los filtros quedan en la dirección de la página. Solo se muestran las escuelas de su alcance: no verá docentes ni trámites de otras escuelas.
+Puede buscar por nombre (sin distinguir tildes) y filtrar por periodo, escuela, estado de la designación y estado del certificado; los filtros quedan en la dirección de la página. Solo se muestran las escuelas de su alcance.
 
-Cada fila ofrece **Ver trámite**, que abre el certificado en la pantalla de Certificados, e **Iniciar trámite**, que aparece solo si el docente tiene una designación aceptada y ningún trámite vigente y su cuenta puede registrar certificados; al iniciarlo se abre el detalle del trámite. Una cuenta de solo consulta ve los datos sin la acción de iniciar.
+Cada fila ofrece **Ver certificado**, o **Generar certificado** si el docente tiene la designación aceptada, no tiene uno vigente y su cuenta puede emitir. Una cuenta de solo consulta ve los datos sin esa acción.
 
 ## 8. Preguntas frecuentes
 

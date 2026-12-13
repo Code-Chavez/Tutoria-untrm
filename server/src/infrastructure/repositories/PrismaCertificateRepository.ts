@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
-import { CertificateCandidateRecord, CertificateEvidenceRecord, CertificateFilters, CertificateRecord, CertificateRepository } from '@domain/repositories/CertificateRepository';
+import { CertificateCandidateRecord, CertificateFilters, CertificateRecord, CertificateRepository } from '@domain/repositories/CertificateRepository';
 
-// Nunca se leen `snapshot` ni `unsignedStorageKey`: el PDF y los datos congelados se entregan por su propia ruta auditada (corte 4).
+// Nunca se leen `snapshot` ni `unsignedStorageKey`: el PDF y los datos congelados se entregan por su propia ruta auditada.
 const SELECT = {
   id: true,
   createdAt: true,
@@ -46,6 +46,7 @@ export class PrismaCertificateRepository implements CertificateRepository {
   async list(filters: CertificateFilters = {}): Promise<CertificateRecord[]> {
     const rows = await this.prisma.certificate.findMany({
       where: {
+        isDemo: false,
         ...schoolCondition(filters),
         ...(filters.periodId && { periodId: filters.periodId }),
         ...(filters.status && { status: filters.status }),
@@ -57,7 +58,7 @@ export class PrismaCertificateRepository implements CertificateRepository {
   }
 
   async findById(id: string): Promise<CertificateRecord | null> {
-    const row = await this.prisma.certificate.findUnique({ where: { id }, select: SELECT });
+    const row = await this.prisma.certificate.findFirst({ where: { id, isDemo: false }, select: SELECT });
     return row ? toRecord(row) : null;
   }
 
@@ -74,7 +75,7 @@ export class PrismaCertificateRepository implements CertificateRepository {
         select: { id: true, tutorId: true, schoolId: true, cycle: true },
         orderBy: [{ schoolId: 'asc' }, { cycle: 'asc' }],
       }),
-      this.prisma.certificate.findMany({ where: { periodId: filters.periodId, status: { notIn: ['ANULADO', 'RECHAZADO'] }, ...where }, select: { tutorId: true, schoolId: true } }),
+      this.prisma.certificate.findMany({ where: { periodId: filters.periodId, isDemo: false, status: { not: 'ANULADO' }, ...where }, select: { tutorId: true, schoolId: true } }),
     ]);
     const busy = new Set(live.map((c) => `${c.tutorId}|${c.schoolId}`));
     const byTutor = new Map<string, CertificateCandidateRecord>();
@@ -86,13 +87,5 @@ export class PrismaCertificateRepository implements CertificateRepository {
       else byTutor.set(key, { tutorId: a.tutorId, schoolId: a.schoolId, assignmentId: a.id, cycles: [a.cycle] });
     }
     return [...byTutor.values()];
-  }
-
-  evidencesOf(certificateId: string): Promise<CertificateEvidenceRecord[]> {
-    return this.prisma.certificateEvidence.findMany({
-      where: { certificateId },
-      select: { id: true, kind: true, ref: true, result: true, comment: true, reviewedById: true, reviewedAt: true },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
   }
 }

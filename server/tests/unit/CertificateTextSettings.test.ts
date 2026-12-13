@@ -1,10 +1,10 @@
 import { CertificateTextSettings } from '@application/use-cases/certification/CertificateTextSettings';
 import { CertificateForbiddenError } from '@application/use-cases/certification/CertificateQueryUseCases';
-import { InvalidCertificateInputError } from '@application/use-cases/certification/CertificateWorkflowUseCases';
-import { DEMO_TEMPLATE } from '@domain/certification/certificateDocument';
+import { InvalidCertificateInputError } from '@application/use-cases/certification/CertificateIssuanceUseCases';
+import { CERTIFICATE_TEMPLATE } from '@domain/certification/certificateDocument';
 
 const school = { id: 's1', name: 'Ingeniería de Sistemas', facultyId: 'f1' };
-const template = { id: 'tpl1', name: 'Demostración', version: 1, isDemo: true, title: 'CERTIFICADO', bodyText: 'Texto {escuela} del periodo {periodo}, aprobado con {resolucion}.' };
+const template = { id: 'tpl1', name: 'Demostración', version: 1, isDemo: false, title: 'CERTIFICADO', bodyText: 'Texto {escuela} del periodo {periodo}.' };
 
 function build(over: { scope?: { kind: 'ALL' } | { kind: 'SCHOOLS'; schoolIds: string[] }; school?: unknown } = {}) {
   const scope = { resolve: jest.fn().mockResolvedValue(over.scope ?? { kind: 'ALL' }) };
@@ -18,7 +18,7 @@ function build(over: { scope?: { kind: 'ALL' } | { kind: 'SCHOOLS'; schoolIds: s
 
 const BRANDING = ['certificados:consultar', 'branding:manage'];
 const ISSUER = ['certificados:consultar', 'certificados:emitir'];
-const VALID_TEMPLATE = { title: 'Constancia', bodyText: 'Docente de la escuela {escuela}, periodo {periodo}, resolución {resolucion}.' };
+const VALID_TEMPLATE = { title: 'Constancia', bodyText: 'Docente de la escuela {escuela}, periodo {periodo}.' };
 
 describe('CertificateTextSettings (issue #271)', () => {
   describe('lectura', () => {
@@ -30,7 +30,7 @@ describe('CertificateTextSettings (issue #271)', () => {
 
       expect(view.template).toEqual({ title: 'CERTIFICADO', bodyText: template.bodyText, editable: true });
       expect(view.school).toEqual({ department: 'Departamento X', signatoryName: 'Dr. Ana', signatoryRole: 'Directora', editable: true });
-      expect(view.defaults).toMatchObject({ title: DEMO_TEMPLATE.title, department: 'Ingeniería de Sistemas', signatoryRole: 'Director de Escuela de Ingeniería de Sistemas' });
+      expect(view.defaults).toMatchObject({ title: CERTIFICATE_TEMPLATE.title, department: 'Ingeniería de Sistemas', signatoryRole: 'Director de Escuela de Ingeniería de Sistemas' });
       expect(view.variables).toContain('{escuela}');
     });
 
